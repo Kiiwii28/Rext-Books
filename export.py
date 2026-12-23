@@ -660,6 +660,27 @@ def _stamp_page_numbers(pdf_bytes: bytes, chapter_titles: set[str], major_titles
     return out.getvalue()
 
 
+def _assert_rendered_book(pdf: bytes) -> None:
+    """Fail loudly if headless Chrome printed the preview route's JSON error
+    page instead of the book.
+
+    A 404 from ``/api/books/<id>/preview`` is itself a perfectly valid one-page
+    PDF whose only text is ``{"error":"not found"}``. Without this check that
+    page was silently returned as the user's export — the exact symptom of a
+    broken preview token. Reading just the first page's text is cheap, and a
+    real book always starts with its cover, never with a JSON object."""
+    try:
+        text = (pypdf.PdfReader(BytesIO(pdf)).pages[0].extract_text() or "").strip()
+    except Exception:
+        return                      # never let a sanity check break an export
+    if text.startswith("{") and '"error"' in text and "not found" in text.lower():
+        raise RuntimeError(
+            "The preview page could not be loaded — the server returned "
+            "'not found' instead of the book, so no PDF was produced. "
+            "Reloading the app usually fixes it."
+        )
+
+
 def book_to_pdf(book: dict, palette_name: str | None, base_url: str, exclude_ids: set | None = None,
                 lite: bool = False, page_numbers: bool = False, token: str = "") -> bytes:
     engine = pdf_engine()
@@ -675,6 +696,7 @@ def book_to_pdf(book: dict, palette_name: str | None, base_url: str, exclude_ids
         if token:
             url += f"&token={quote(token)}"
         pdf = pdfgen.url_to_pdf(url)
+        _assert_rendered_book(pdf)
         chapters, majors = set(), set()
         try:
             chapters, majors = _major_heading_titles(book.get("nodes") or [], exclude_ids or set())

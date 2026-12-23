@@ -406,7 +406,7 @@
   </div>
 
   <div id="settings-modal" class="modal-backdrop" hidden>
-    <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal glass modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-head">
         <h2 id="settings-title">⚙ Settings</h2>
         <div class="modal-head-actions">
@@ -446,144 +446,210 @@
       </div>
 
       <div class="modal-body">
-        <div id="settings-status" class="ai-status" hidden></div>
-
-        <div class="field">
-          <span class="field-label">Provider</span>
-          <select id="settings-provider" autocomplete="off"></select>
-          <p class="export-note">
-            Where generation requests go. Each provider keeps its own model and
-            key, so switching back and forth never means re-entering anything —
-            and the switch applies immediately, with no restart.
-          </p>
+        <div class="segmented tab-strip settings-tabs" role="tablist" aria-label="Settings sections">
+          <button class="seg-btn active" type="button" role="tab" aria-selected="true"
+                  data-settings-tab="ai">AI &amp; keys</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false"
+                  data-settings-tab="book">Book</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false"
+                  data-settings-tab="prompts">Prompts</button>
         </div>
 
-        <div class="field">
-          <span class="field-label">Model</span>
-          <div id="settings-model-picker" class="combo"></div>
-          <input id="settings-model-input" type="text" class="combo-custom" hidden
-                 placeholder="Any model name the provider accepts" autocomplete="off"
-                 spellcheck="false" />
-          <p id="settings-model-note" class="export-note"></p>
-        </div>
+        <!-- Tab 1: models, provider keys, Pexels -->
+        <div id="settings-tab-ai" class="settings-tab" role="tabpanel">
+          <div id="settings-status" class="ai-status" hidden></div>
 
-        <div class="field">
-          <span class="field-label"><span id="settings-key-label">API key</span></span>
-          <div class="settings-key-row">
-            <input id="settings-key-input" type="password" placeholder="sk-…"
-                   autocomplete="off" spellcheck="false" />
-            <button id="settings-key-toggle" type="button" class="mini-btn" title="Show/hide">👁</button>
+          <div class="field">
+            <span class="field-label">Provider</span>
+            <select id="settings-provider" autocomplete="off"></select>
+            <p class="export-note">
+              Where generation requests go. Each provider keeps its own model and
+              key, so switching back and forth never means re-entering anything —
+              and the switch applies immediately, with no restart.
+            </p>
           </div>
-          <p class="export-note">
-            Stored only on this machine, in a local file next to the app — never
-            committed, never shown to the model, never sent anywhere but
-            <span id="settings-key-dest">the selected provider</span>. Paste it
-            and press <b>Enter</b> (or test it) to save without using Save.
-          </p>
-          <div id="settings-inline" class="ai-status" hidden></div>
-        </div>
 
-        <div class="field" id="settings-title-field" hidden>
-          <span class="field-label">Textbook title</span>
-          <input id="settings-title-input" type="text" placeholder="Untitled"
-                 autocomplete="off" />
-          <p class="export-note">
-            The current book's title — also updates the book picker in the topbar.
-          </p>
-        </div>
-
-        <div class="field">
-          <span class="field-label">Author</span>
-          <input id="settings-author-input" type="text" placeholder="Your name"
-                 autocomplete="off" />
-          <p class="export-note">
-            Shown on the front page of exported PDFs and EPUBs.
-          </p>
-        </div>
-
-        <div class="field">
-          <div class="ai-context-head">
-            <span class="field-label">Blurb</span>
-            <button type="button" id="settings-blurb-reset" class="mini-link">Reset</button>
+          <div class="field">
+            <span class="field-label">Model</span>
+            <div id="settings-model-picker" class="combo"></div>
+            <input id="settings-model-input" type="text" class="combo-custom" hidden
+                   placeholder="Any model name the provider accepts" autocomplete="off"
+                   spellcheck="false" />
+            <p id="settings-model-note" class="export-note"></p>
           </div>
-          <input id="settings-blurb-input" type="text" placeholder="A textbook on {topic}."
-                 autocomplete="off" />
-          <p class="export-note">
-            The line under the title on export cover pages/TOC notes — <code>{topic}</code>
-            is replaced with each book's own topic.
-          </p>
-        </div>
 
-        <div class="field">
-          <span class="field-label">Pexels API key <span class="hint">(optional)</span></span>
-          <div class="settings-key-row">
-            <input id="settings-pexels-input" type="password" placeholder="Paste a Pexels API key…"
-                   autocomplete="off" spellcheck="false" />
-            <button id="settings-pexels-toggle" type="button" class="mini-btn" title="Show/hide">👁</button>
-          </div>
-          <p class="export-note">
-            Powers the <b>Search</b> tab's stock-photo results when picking an image for a
-            section (free at <b>pexels.com/api</b>). Wikimedia Commons search always works
-            with no key at all — this only adds a second source for general photography.
-            <button type="button" id="settings-pexels-clear" class="mini-link">Clear</button>
-          </p>
-          <p id="settings-pexels-usage" class="export-note" hidden></p>
-        </div>
-
-        <details id="prompts-panel" class="prompts-panel">
-          <summary>Advanced — prompt text</summary>
-          <p class="export-note">
-            Every instruction the app sends to the model, loaded from
-            <code>prompts.defaults.json</code> (the golden source of truth) and layered
-            with your own edits saved in <code>prompts.local.json</code>. Reset removes
-            your edit for that block, so it goes back to whatever the golden file says
-            <i>now</i> — including later prompt fixes. Blocks marked ⚠ are parsed by the
-            app (list format, Mermaid fences, image-search blocks, the Spark title line,
-            the image judge's one-word verdict); editing those can silently break that
-            feature.
-          </p>
-          <div class="prompts-toolbar">
-            <select id="prompts-group" class="mini-select" aria-label="Prompt group"></select>
-            <input id="prompts-filter" type="search" placeholder="Filter prompts…"
-                   autocomplete="off" spellcheck="false" />
-            <div class="prompts-actions">
-              <button id="prompts-save" class="btn primary sm" type="button">Save prompts</button>
-              <button id="prompts-reset-all" class="btn ghost sm" type="button">Reset all</button>
+          <div class="field">
+            <span class="field-label"><span id="settings-key-label">API key</span></span>
+            <div class="settings-key-row">
+              <input id="settings-key-input" type="password" placeholder="sk-…"
+                     autocomplete="off" spellcheck="false" />
+              <button id="settings-key-toggle" type="button" class="mini-btn" title="Show/hide">👁</button>
             </div>
+            <p class="export-note">
+              Stored only on this machine, in a local file next to the app — never
+              committed, never shown to the model, never sent anywhere but
+              <span id="settings-key-dest">the selected provider</span>. Paste it
+              and press <b>Enter</b> (or test it) to save without using Save.
+            </p>
+            <div id="settings-inline" class="ai-status" hidden></div>
           </div>
-          <div id="prompts-status" class="ai-status" hidden></div>
-          <div id="prompts-list" class="prompts-list"></div>
 
-          <details class="prompts-preview">
-            <summary>Preview the assembled prompt</summary>
-            <div class="prompts-preview-controls">
-              <select id="preview-mode" class="mini-select">
-                <option value="content">Content</option>
-                <option value="outline">Outline</option>
-                <option value="subheadings">Subheadings</option>
-              </select>
-              <select id="preview-tone" class="mini-select"></select>
-              <select id="preview-depth" class="mini-select"></select>
-              <select id="preview-length" class="mini-select">
-                <option value="Low">Length: Low</option>
-                <option value="Medium">Length: Medium</option>
-                <option value="High">Length: High</option>
-              </select>
-              <button id="preview-run" class="btn ghost sm" type="button">Build</button>
+          <div class="field">
+            <span class="field-label">Pexels API key <span class="hint">(optional)</span></span>
+            <div class="settings-key-row">
+              <input id="settings-pexels-input" type="password" placeholder="Paste a Pexels API key…"
+                     autocomplete="off" spellcheck="false" />
+              <button id="settings-pexels-toggle" type="button" class="mini-btn" title="Show/hide">👁</button>
             </div>
-            <pre id="preview-out" class="prompts-preview-out"></pre>
-          </details>
-        </details>
+            <p class="export-note">
+              Powers the <b>Search</b> tab's stock-photo results when picking an image for a
+              section (free at <b>pexels.com/api</b>). Wikimedia Commons search always works
+              with no key at all — this only adds a second source for general photography.
+              <button type="button" id="settings-pexels-clear" class="mini-link">Clear</button>
+            </p>
+            <p id="settings-pexels-usage" class="export-note" hidden></p>
+          </div>
 
-        <p class="export-note">In use: <code id="settings-model"></code></p>
+          <p class="export-note">In use: <code id="settings-model"></code></p>
+        </div>
+
+        <!-- Tab 2: the book itself — title, author, blurb -->
+        <div id="settings-tab-book" class="settings-tab" role="tabpanel" hidden>
+          <div class="field" id="settings-title-field" hidden>
+            <span class="field-label">Textbook title</span>
+            <input id="settings-title-input" type="text" placeholder="Untitled"
+                   autocomplete="off" />
+            <p class="export-note">
+              The current book's title — also updates the book picker in the topbar.
+            </p>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Author</span>
+            <input id="settings-author-input" type="text" placeholder="Your name"
+                   autocomplete="off" />
+            <p class="export-note">
+              Shown on the front page of exported PDFs and EPUBs.
+            </p>
+          </div>
+
+          <div class="field">
+            <div class="ai-context-head">
+              <span class="field-label">Blurb</span>
+              <button type="button" id="settings-blurb-reset" class="mini-link">Reset</button>
+            </div>
+            <input id="settings-blurb-input" type="text" placeholder="A textbook on {topic}."
+                   autocomplete="off" />
+            <p class="export-note">
+              The line under the title on export cover pages/TOC notes — <code>{topic}</code>
+              is replaced with each book's own topic.
+            </p>
+          </div>
+        </div>
+
+        <!-- Tab 3: the prompt text (golden + your overrides) -->
+        <div id="settings-tab-prompts" class="settings-tab" role="tabpanel" hidden>
+          <div id="prompts-panel" class="prompts-panel">
+            <p class="export-note">
+              Every instruction the app sends to the model, loaded from
+              <code>prompts.defaults.json</code> (the golden source of truth) and layered
+              with your own edits saved in <code>prompts.local.json</code>. Reset removes
+              your edit for that block, so it goes back to whatever the golden file says
+              <i>now</i> — including later prompt fixes. Blocks marked ⚠ are parsed by the
+              app (list format, Mermaid fences, image-search blocks, the Spark title line,
+              the image judge's one-word verdict); editing those can silently break that
+              feature. Blocks with a 🧪 Test button can be tried out on a sample request
+              before you save.
+            </p>
+            <div id="prompts-groups" class="segmented tab-strip prompt-groups" role="tablist"
+                 aria-label="Prompt groups"></div>
+            <div class="prompts-toolbar">
+              <input id="prompts-filter" type="search" placeholder="Filter prompts…"
+                     autocomplete="off" spellcheck="false" />
+              <div class="prompts-actions">
+                <button id="prompts-save" class="btn primary sm" type="button">Save prompts</button>
+                <button id="prompts-reset-all" class="btn ghost sm" type="button">Reset all</button>
+              </div>
+            </div>
+            <div id="prompts-status" class="ai-status" hidden></div>
+            <div id="prompts-list" class="prompts-list"></div>
+
+            <details class="prompts-preview">
+              <summary>Preview the assembled prompt</summary>
+              <div class="prompts-preview-controls">
+                <select id="preview-mode" class="mini-select">
+                  <option value="content">Content</option>
+                  <option value="outline">Outline</option>
+                  <option value="subheadings">Subheadings</option>
+                </select>
+                <select id="preview-tone" class="mini-select"></select>
+                <select id="preview-depth" class="mini-select"></select>
+                <select id="preview-length" class="mini-select">
+                  <option value="Low">Length: Low</option>
+                  <option value="Medium">Length: Medium</option>
+                  <option value="High">Length: High</option>
+                </select>
+                <button id="preview-run" class="btn ghost sm" type="button">Build</button>
+              </div>
+              <pre id="preview-out" class="prompts-preview-out"></pre>
+            </details>
+          </div>
+        </div>
       </div>
 
-      <div class="modal-foot">
+      <div class="modal-foot" id="settings-foot">
         <button id="settings-remove" class="btn ghost danger">Remove key</button>
         <div class="modal-foot-group">
           <button id="settings-test" class="btn ghost">Test key</button>
           <button id="settings-save" class="btn primary sheen">Save</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="prompt-test-modal" class="modal-backdrop" hidden>
+    <div class="modal glass modal-xwide" role="dialog" aria-modal="true"
+         aria-labelledby="prompt-test-title">
+      <div class="modal-head">
+        <h2 id="prompt-test-title">Test prompt</h2>
+        <button id="prompt-test-close" class="mini-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="prompt-test-scenario" class="export-note"></p>
+        <div class="prompt-test-grid">
+          <section class="prompt-test-col">
+            <div class="prompt-test-head">
+              <span class="field-label">Golden prompt</span>
+              <span class="prompt-test-tag">fixed</span>
+            </div>
+            <pre id="prompt-test-golden" class="prompt-test-text"></pre>
+            <div class="prompt-test-head">
+              <span class="field-label">Sample output</span>
+              <span class="prompt-test-tag" id="prompt-test-golden-state">using the golden prompt</span>
+            </div>
+            <pre id="prompt-test-golden-out" class="prompt-test-out"></pre>
+          </section>
+          <section class="prompt-test-col">
+            <div class="prompt-test-head">
+              <span class="field-label">Your prompt</span>
+            </div>
+            <textarea id="prompt-test-input" class="prompt-text" rows="5"
+                      spellcheck="false"></textarea>
+            <div class="prompt-test-actions">
+              <button id="prompt-test-run" class="btn primary sm" type="button">Generate sample</button>
+              <span id="prompt-test-status" class="export-note"></span>
+            </div>
+            <div class="prompt-test-head">
+              <span class="field-label">Sample output</span>
+              <span class="prompt-test-tag" id="prompt-test-model"></span>
+            </div>
+            <pre id="prompt-test-out" class="prompt-test-out"></pre>
+          </section>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="export-note">Trying a prompt doesn't save it — close this and use “Save prompts” if you like it.</span>
+        <button id="prompt-test-close2" class="btn ghost">Close</button>
       </div>
     </div>
   </div>

@@ -6,22 +6,27 @@
 
 import { getPrompts, savePrompts, resetPrompts, previewPrompt } from "./api.js";
 import { TONES, DEPTHS } from "./prompts.js";
+import { openPromptTest } from "./prompt-test.js";
 
 let els = {};
 let blocks = [];
 let loaded = false;
-let activeGroup = "All";
+let activeGroup = "";
 let filterText = "";
+
+// Groups shown as sub-tabs, in the order they're most useful rather than the
+// file's alphabetical order; any group not listed here still gets a tab, at
+// the end, so a new group in prompts.defaults.json never goes missing.
+const GROUP_ORDER = [
+  "Content", "Tone & depth", "Outline & subheadings", "Context & task",
+  "Shared", "Spark", "Spark modes",
+];
 
 export function mountPromptsPanel(refs) {
   els = refs;
 
-  els.panel.addEventListener("toggle", () => {
-    if (els.panel.open && !loaded) load();
-  });
   els.saveBtn.addEventListener("click", save);
   els.resetAll.addEventListener("click", resetAll);
-  els.group.addEventListener("change", () => { activeGroup = els.group.value; render(); });
   els.filter.addEventListener("input", () => { filterText = els.filter.value.trim().toLowerCase(); render(); });
   els.previewRun.addEventListener("click", runPreview);
 
@@ -29,6 +34,12 @@ export function mountPromptsPanel(refs) {
   for (const d of DEPTHS) els.previewDepth.appendChild(new Option(d, d));
   els.previewTone.insertBefore(new Option("(no tone)", ""), els.previewTone.firstChild);
   els.previewDepth.insertBefore(new Option("(no depth)", ""), els.previewDepth.firstChild);
+}
+
+/** Called when the Prompts tab is first opened — the blocks are only fetched
+ *  once, on demand, since most sessions never open this tab at all. */
+export function ensurePromptsLoaded() {
+  if (!loaded) load();
 }
 
 function setStatus(msg, kind = "") {
@@ -52,31 +63,41 @@ async function load() {
 }
 
 function fillGroups() {
-  const groups = [...new Set(blocks.map((b) => b.group))];
-  els.group.innerHTML = "";
-  els.group.appendChild(new Option("All groups", "All"));
-  for (const g of groups) els.group.appendChild(new Option(g, g));
-  els.group.value = groups.includes(activeGroup) ? activeGroup : "All";
-  activeGroup = els.group.value;
+  const present = [...new Set(blocks.map((b) => b.group))];
+  const order = [
+    ...GROUP_ORDER.filter((g) => present.includes(g)),
+    ...present.filter((g) => !GROUP_ORDER.includes(g)),
+  ];
+  els.groups.innerHTML = "";
+  for (const g of order) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seg-btn";
+    btn.setAttribute("role", "tab");
+    btn.dataset.group = g;
+    btn.textContent = g;
+    btn.addEventListener("click", () => { activeGroup = g; paintGroupTabs(); render(); });
+    els.groups.appendChild(btn);
+  }
+  if (!order.includes(activeGroup)) activeGroup = order[0] || "";
+  paintGroupTabs();
+}
+
+function paintGroupTabs() {
+  for (const btn of els.groups.querySelectorAll(".seg-btn")) {
+    const on = btn.dataset.group === activeGroup;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", String(on));
+  }
 }
 
 function render() {
   els.list.innerHTML = "";
   const shown = blocks.filter((b) =>
-    (activeGroup === "All" || b.group === activeGroup)
+    (b.group === activeGroup)
     && (!filterText || (b.label + " " + b.key + " " + b.help).toLowerCase().includes(filterText)));
 
-  let lastGroup = null;
-  for (const b of shown) {
-    if (b.group !== lastGroup) {
-      const h = document.createElement("h4");
-      h.className = "prompts-group-head";
-      h.textContent = b.group;
-      els.list.appendChild(h);
-      lastGroup = b.group;
-    }
-    els.list.appendChild(blockRow(b));
-  }
+  for (const b of shown) els.list.appendChild(blockRow(b));
   if (!shown.length) {
     const p = document.createElement("p");
     p.className = "export-note";
@@ -118,7 +139,26 @@ function blockRow(b) {
   reset.textContent = "Reset";
   reset.disabled = !b.modified;
   reset.addEventListener("click", () => resetOne(b.key));
-  head.appendChild(reset);
+
+  const actions = document.createElement("div");
+  actions.className = "prompt-block-actions";
+
+  // Only prose-style blocks can be tried on a sample request (see
+  // prompt_demo.py); the app-parsed ones get no button at all.
+  if (b.testable) {
+    const test = document.createElement("button");
+    test.type = "button";
+    test.className = "mini-link prompt-test-btn";
+    test.textContent = "🧪 Test";
+    test.title = b.demoScenario || "Try this prompt on a sample request";
+    test.addEventListener("click", () => {
+      const ta = row.querySelector("textarea.prompt-text");
+      openPromptTest(b, ta.value, (text) => { ta.value = text; });
+    });
+    actions.appendChild(test);
+  }
+  actions.appendChild(reset);
+  head.appendChild(actions);
   row.appendChild(head);
 
   if (b.help) {
@@ -135,7 +175,6 @@ function blockRow(b) {
   ta.dataset.key = b.key;
   ta.spellcheck = false;
   row.appendChild(ta);
-
   const orig = document.createElement("details");
   orig.className = "prompt-orig";
   const sum = document.createElement("summary");

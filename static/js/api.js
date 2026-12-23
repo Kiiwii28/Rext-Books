@@ -94,6 +94,18 @@ export const previewPrompt = (payload) =>
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }).then(j);
+/** Golden sample output for one prompt block (cached server-side per model). */
+export const promptDemo = (key) =>
+  fetch("/api/prompts/demo", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
+  }).then(j);
+/** Sample output for a candidate text for that same block (not saved). */
+export const promptTest = (key, text) =>
+  fetch("/api/prompts/test", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, text }),
+  }).then(j);
 export const getVersions = (id) => fetch(`/api/books/${id}/versions`).then(j);
 export const restoreVersion = (id, file) =>
   fetch(`/api/books/${id}/restore`, {

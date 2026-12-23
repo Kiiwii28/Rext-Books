@@ -984,6 +984,69 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 
 /* ---------- spark modal ---------- */
 .modal.modal-wide { width: min(680px, calc(100vw - 32px)); }
+/* Settings carries three tabs, one of which is the prompt editor, so it gets a
+   little more room than the default modal. */
+.modal.modal-settings { width: min(680px, calc(100vw - 32px)); }
+/* The prompt tester shows two full outputs side by side. */
+.modal.modal-xwide { width: min(1040px, calc(100vw - 32px)); }
+
+/* A strip of tabs built on the .segmented look: one line, scrolls sideways on
+   a narrow screen rather than wrapping. */
+.tab-strip {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab-strip::-webkit-scrollbar { display: none; }
+.tab-strip .seg-btn { white-space: nowrap; flex: 0 0 auto; }
+.settings-tabs { margin-bottom: 2px; }
+.prompt-groups { margin: 2px 0 4px; }
+.settings-tab { display: flex; flex-direction: column; gap: 16px; }
+.settings-tab[hidden] { display: none; }
+
+/* ---------- prompt tester dialog ---------- */
+.prompt-test-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.prompt-test-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.prompt-test-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.prompt-test-tag { font-size: 10.5px; color: var(--ink-faint); font-weight: 600; }
+.prompt-test-text,
+.prompt-test-out {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.prompt-test-text {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink-soft);
+}
+.prompt-test-out {
+  background: var(--glass-solid);
+  color: var(--ink);
+  min-height: 60px;
+}
+.prompt-test-out:empty::before {
+  content: "Not generated yet.";
+  color: var(--ink-faint);
+}
+.prompt-test-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .prompt-test-grid { grid-template-columns: 1fr; }
+}
 .spark-sources { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .spark-src {
   display: inline-flex; align-items: center; gap: 7px;
@@ -1339,13 +1402,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 .kb-badge b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kb-active #settings-bundle-lock { flex: none; font-size: 11px; padding: 3px 8px; }
 
-/* ---------- Settings → Advanced: prompt text editor ---------- */
-.prompts-panel { border-top: 1px solid var(--line); padding-top: 12px; }
-.prompts-panel > summary {
-  cursor: pointer; font-size: 12px; font-weight: 700;
-  letter-spacing: .04em; color: var(--ink-soft);
-}
-.prompts-panel[open] > summary { margin-bottom: 8px; }
+/* ---------- Settings → Prompts tab: prompt text editor ---------- */
+.prompts-panel { display: flex; flex-direction: column; gap: 8px; }
 .prompts-toolbar {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0;
 }
@@ -1373,6 +1431,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
   background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 .prompt-block-head { display: flex; align-items: center; gap: 8px; }
+.prompt-block-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.prompt-test-btn { white-space: nowrap; }
 .prompt-block-label { font-size: 12.5px; font-weight: 600; }
 .prompt-badge {
   font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
@@ -1380,8 +1440,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .prompt-tier { font-size: 10.5px; color: var(--err); cursor: help; }
-.prompt-block-head .mini-link { margin-left: auto; }
-.prompt-block-head .mini-link:disabled { opacity: .4; cursor: default; }
+.prompt-block-actions .mini-link:disabled { opacity: .4; cursor: default; }
 .prompt-text {
   width: 100%; box-sizing: border-box; resize: vertical;
   font-family: var(--mono); font-size: 12px; line-height: 1.5;

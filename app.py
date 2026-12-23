@@ -34,6 +34,7 @@ import images
 import llm
 import pages
 import palettes
+import prompt_demo
 import prompt_store
 import prompts
 import sparks
@@ -279,9 +280,22 @@ def api_test_settings():
 # prompt assembly — it only edits the data that assembly reads, so an edit
 # applies to the very next generation.
 
+def _prompt_blocks_payload() -> list[dict]:
+    """Blocks for the Settings → Prompts tab, each flagged with whether it can
+    be tried out against a sample generation (and what that sample is)."""
+    out = []
+    for block in prompt_store.blocks():
+        spec = prompt_demo.spec_for(block["key"])
+        block["testable"] = spec is not None
+        if spec:
+            block["demoScenario"] = spec["scenario"]
+        out.append(block)
+    return out
+
+
 @app.get("/api/prompts")
 def api_get_prompts():
-    return jsonify({"blocks": prompt_store.blocks()})
+    return jsonify({"blocks": _prompt_blocks_payload()})
 
 
 @app.post("/api/prompts")
@@ -295,7 +309,7 @@ def api_save_prompts():
         warnings = prompt_store.set_overrides(updates)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"blocks": prompt_store.blocks(), "warnings": warnings})
+    return jsonify({"blocks": _prompt_blocks_payload(), "warnings": warnings})
 
 
 @app.post("/api/prompts/reset")
@@ -305,7 +319,7 @@ def api_reset_prompts():
     if keys is not None and not isinstance(keys, list):
         return jsonify({"error": "keys must be a list of prompt ids"}), 400
     prompt_store.reset([str(k) for k in keys] if keys is not None else None)
-    return jsonify({"blocks": prompt_store.blocks()})
+    return jsonify({"blocks": _prompt_blocks_payload()})
 
 
 @app.post("/api/prompts/preview")
@@ -328,6 +342,70 @@ def api_preview_prompts():
         terminology_section=bool(data.get("terminologySection")),
     )
     return jsonify({"messages": messages})
+
+
+# --- prompt tester: sample generations for one prompt block ------------- #
+# A fixed sample request run with the golden text and then with the edited
+# text, so the difference the edit makes is visible before saving it. The
+# golden run is cached per (block, provider, model) so re-opening a test is
+# free; the edited run is never cached.
+
+def _llm_failure(exc: Exception) -> tuple[dict, int]:
+    """A readable {error} for the prompt tester — a missing key is a client
+    problem (400), anything else from the provider is a 502."""
+    message = str(exc) or exc.__class__.__name__
+    if isinstance(exc, RuntimeError) and "key" in message.lower():
+        return {"error": message}, 400
+    return {"error": message[:600]}, 502
+
+
+@app.post("/api/prompts/demo")
+def api_prompt_demo():
+    """Golden sample output for one block — the fixed reference example."""
+    data = request.get_json(silent=True) or {}
+    key = (data.get("key") or "").strip()
+    spec = prompt_demo.spec_for(key) if key else None
+    if spec is None:
+        return jsonify({"error": "That prompt can't be tried with a sample generation."}), 400
+    try:
+        output, truncated, cached = prompt_demo.golden_output(key)
+    except Exception as exc:
+        body, code = _llm_failure(exc)
+        return jsonify(body), code
+    return jsonify({
+        "key": key,
+        "golden": prompt_store.default_text(key),
+        "current": prompt_store.get(key),
+        "scenario": spec["scenario"],
+        "model": config.get_llm_model(),
+        "output": output,
+        "truncated": truncated,
+        "cached": cached,
+    })
+
+
+@app.post("/api/prompts/test")
+def api_prompt_test():
+    """Sample output for the text the user is trying out (not saved)."""
+    data = request.get_json(silent=True) or {}
+    key = (data.get("key") or "").strip()
+    text = data.get("text")
+    if prompt_demo.spec_for(key) is None:
+        return jsonify({"error": "That prompt can't be tried with a sample generation."}), 400
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "The prompt text is empty."}), 400
+    try:
+        output, truncated = prompt_demo.run(key, text)
+    except Exception as exc:
+        body, code = _llm_failure(exc)
+        return jsonify(body), code
+    return jsonify({
+        "key": key,
+        "output": output,
+        "truncated": truncated,
+        "model": config.get_llm_model(),
+        "changed": text.strip() != prompt_store.default_text(key).strip(),
+    })
 
 
 @app.post("/render")
@@ -378,22 +456,29 @@ def _owner() -> str:
     return session.get("owner") or ""
 
 
-def _preview_token(book_id: str) -> str:
+def _preview_token(book: dict) -> str:
     """Proof that this server built a render URL for this book.
 
     The PDF exporter loads ``/api/books/<id>/preview`` in headless Chrome,
     which carries no session cookie — so an owner-only check there would 404
-    the export. The token is derived from the app secret and the book id, so
-    only the URL we just generated works, without exposing the book to anyone
-    who merely guesses an id.
+    the export. The token is derived from the app secret, the book id and the
+    book's *stored* owner (never the requesting session): the cookie-less
+    preview request has no session owner of its own, so a token built from
+    ``_owner()`` could never verify.
+
+    The owner is read from the book file rather than the session for the same
+    reason. Unforgeable without the app secret, and only valid for this book.
     """
-    return hmac.new(app.secret_key.encode(), f"{book_id}:{_owner()}".encode(),
+    owner = book.get("owner") or ""
+    return hmac.new(app.secret_key.encode(), f"{book.get('id')}:{owner}".encode(),
                     hashlib.sha256).hexdigest()[:32]
 
 
-def _preview_authorised(book_id: str) -> bool:
+def _preview_authorised(book: dict) -> bool:
     token = request.args.get("token") or ""
-    return bool(token) and hmac.compare_digest(token, _preview_token(book_id))
+    if not token:
+        return False
+    return hmac.compare_digest(token, _preview_token(book))
 
 
 @app.get("/api/books")
@@ -661,7 +746,7 @@ def export_pdf(book_id: str):
     try:
         pdf = export.book_to_pdf(book, palette, base_url=request.url_root, exclude_ids=_parse_exclude(),
                                  lite=_parse_lite(), page_numbers=_parse_page_numbers(),
-                                 token=_preview_token(book_id))
+                                 token=_preview_token(book))
     except subprocess.TimeoutExpired:
         return jsonify({
             "error": "PDF export timed out (tried twice) — this book may be too large or "
@@ -724,8 +809,12 @@ def export_preview(book_id: str):
     # Chrome (during PDF export) sends no cookies, so it uses the signed token
     # the exporter put in the URL instead. A signed-in browser just owns the
     # book, and ``owner=None`` disables the check for that token-verified case.
-    by_token = _preview_authorised(book_id)
-    book = store.get_book(book_id, owner=None if by_token else _owner())
+    # The token is checked *after* the book is read, because it is bound to the
+    # book's stored owner — something a cookie-less request cannot produce.
+    supplied = request.args.get("token") or ""
+    book = store.get_book(book_id, owner=None if supplied else _owner())
+    if book is not None and supplied and not _preview_authorised(book):
+        book = None
     if book is None:
         return jsonify({"error": "not found"}), 404
     palette = request.args.get("palette") or (book.get("settings") or {}).get("palette")

@@ -19,6 +19,7 @@ the golden file itself is a code change and needs a restart.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import threading
@@ -30,6 +31,10 @@ LOCAL_FILE = BASE_DIR / "prompts.local.json"
 
 _lock = threading.Lock()
 _overrides_cache: tuple[float, dict] | None = None
+
+# Per-thread temporary overrides (used by the prompt tester to try out an
+# edit without saving it). A stack so nesting works; never written to disk.
+_temp = threading.local()
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -79,15 +84,42 @@ def _load_overrides() -> dict:
 
 
 def get(key: str, **fmt) -> str:
-    """The text for ``key``: user override if present, else the golden text.
-    Pass format kwargs only for templates that contain placeholders."""
-    text = _load_overrides().get(key)
+    """The text for ``key``: a temporary override (prompt tester), else the
+    user override, else the golden text. Pass format kwargs only for templates
+    that contain placeholders."""
+    text = None
+    for layer in reversed(getattr(_temp, "layers", ())):
+        if key in layer:
+            text = layer[key]
+            break
+    if text is None:
+        text = _load_overrides().get(key)
     if text is None:
         block = _BLOCKS.get(key)
         if block is None:
             raise KeyError(f"unknown prompt block: {key!r}")
         text = block["text"]
     return text.format(**fmt) if fmt else text
+
+
+def default_text(key: str) -> str:
+    """The golden (never overridden) text for ``key``."""
+    block = _BLOCKS.get(key)
+    if block is None:
+        raise KeyError(f"unknown prompt block: {key!r}")
+    return block["text"]
+
+
+@contextlib.contextmanager
+def temporary(overrides: dict[str, str]):
+    """Try out ``{key: text}`` for the duration of the block, in this thread
+    only — nothing is written, and ``get`` falls back to the saved text after."""
+    layers = list(getattr(_temp, "layers", ()))
+    _temp.layers = layers + [dict(overrides)]
+    try:
+        yield
+    finally:
+        _temp.layers = layers
 
 
 def is_overridden(key: str) -> bool:

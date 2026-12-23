@@ -12,9 +12,21 @@ let els = {};
 let blurbDefault = "";
 let providers = [];   // last /api/settings provider list (browser-safe: no keys)
 let modelCombo = null;
+let activeTab = "ai";
+let onTabChange = null;
 
-export async function mountSettings(refs) {
+export async function mountSettings(refs, { onTab } = {}) {
   els = refs;
+  onTabChange = onTab || null;
+
+  // The three sections of the dialog (AI & keys / Book / Prompts). Kept as a
+  // plain show/hide rather than routing: the dialog is opened from one button
+  // and all three panels stay in the same DOM, so field state survives a
+  // switch between tabs (typing a key, peeking at the prompt tab, coming
+  // back).
+  for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
+    btn.addEventListener("click", () => setSettingsTab(btn.dataset.settingsTab));
+  }
 
   // The model is chosen from a themed dropdown (a native <select> renders its
   // open list in OS colours, and a <input list=datalist> only shows options
@@ -128,6 +140,7 @@ export async function openIfNoKey() {
 
 async function open(prefetched) {
   const s = prefetched || await refreshBadge();
+  setSettingsTab(activeTab);
   applyLlmState(s);
   els.authorInput.value = s.author || "";
   blurbDefault = s.blurbDefault || "";
@@ -270,6 +283,27 @@ function formatDuration(ms) {
 function close() {
   els.backdrop.hidden = true;
   toggleBundlePopover(false);   // never reopen Settings with a stray popover open
+}
+
+/** Switch between the dialog's three sections. The footer follows: the
+ *  prompts tab has its own Save/Reset, and Remove/Test key only make sense
+ *  next to the provider fields. */
+function setSettingsTab(name) {
+  if (!["ai", "book", "prompts"].includes(name)) name = "ai";
+  activeTab = name;
+  for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
+    const on = btn.dataset.settingsTab === name;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", String(on));
+  }
+  for (const tab of ["ai", "book", "prompts"]) {
+    const panel = document.getElementById(`settings-tab-${tab}`);
+    if (panel) panel.hidden = tab !== name;
+  }
+  if (els.foot) els.foot.hidden = name === "prompts";
+  if (els.removeBtn) els.removeBtn.hidden = name !== "ai";
+  if (els.testBtn) els.testBtn.hidden = name !== "ai";
+  if (onTabChange) onTabChange(name);
 }
 
 /** The "master key" popover behind the header's key icon. Hidden entirely

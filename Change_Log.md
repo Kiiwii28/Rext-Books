@@ -9,6 +9,81 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-23 (PDF export fixed; Settings tabs; prompt tester)
+
+**1. PDF export was producing a one-page `{"error":"not found"}` file (reported
+on Render; reproduced locally).**
+
+- Cause: the preview-token check was broken for any book with an owner. The
+  token was minted as `HMAC(secret, book_id:owner)` using the **requesting
+  session's** owner; headless Chrome then loads `/api/books/<id>/preview` with
+  no cookies, `before_request` mints a *brand-new random* `session["owner"]` for
+  that request, so `_preview_token()` inside `export_preview` could never match
+  → 404 JSON → Chrome printed that JSON into the PDF. (Book owner scoping went
+  in on 2026-11-17; the earlier "PDF still works" check only verified `%PDF` +
+  byte size, which the error page satisfies.)
+- Fix (`app.py`): `_preview_token(book)` / `_preview_authorised(book)` now take
+  the book and derive the token from its **stored** `owner` — never the
+  session. `export_preview` reads the book (unfiltered when a token is
+  supplied) and then verifies the token against it; wrong/absent tokens still
+  404 for everyone else.
+- Guard (`export._assert_rendered_book`): a rendered PDF whose first page text
+  starts with `{` and contains `"error"` is rejected with a clear error, so a
+  future broken preview can never again be handed back as a "successful" export.
+- Verified locally: export.pdf returned 3 pages, 88 KB, real content plus a
+  Mermaid diagram; no-token preview still 404s; other browsers still cannot read
+  the book; forcing a bad token now raises the guard's error.
+
+**2. Settings modal split into three tabs** (`templates/index.html`,
+`settings-panel.js`, `style.css`): **AI & keys** (status, provider, model, API
+key, Pexels, "In use"), **Book** (title, author, blurb) and **Prompts** (the
+prompt editor, no longer a collapsed `<details>`). Show/hide only — all panels
+stay in the DOM so typed-but-unsaved values survive a tab switch. The footer
+follows the tab (Remove/Test key only on AI & keys; Save on AI & keys + Book;
+Prompts has its own Save/Reset). Modal is a little wider (`modal-settings`,
+680px) to suit the prompt editor.
+
+**3. Prompt editor: group sub-tabs + a prompt tester.**
+
+- The group `<select>` is now a strip of sub-tabs (Content, Tone & depth,
+  Outline & subheadings, Context & task, Shared, Spark, Spark modes, Image
+  search (internal)); the filter box searches within the active group. The
+  prompt list loads lazily the first time the Prompts tab is opened.
+- Each testable block has a **🧪 Test** button opening a new dialog with, side
+  by side: the golden prompt + a fixed sample output (left, read-only) and an
+  editable copy of the current prompt + its own generated output (right). The
+  sample request is fixed (`Urban ecology` / "Why city bees thrive", a short
+  Low-length section with Summary + Terminology on, or a 3-heading outline /
+  subheadings request) and built through the real `prompts.build_messages`.
+  Closing the dialog copies the edited text back into the card (not saved —
+  `Save prompts` still does that).
+- `prompt_demo.py` (new): `spec_for(key)` maps a block to its sample scenario;
+  `build_messages(key, text)` swaps just that block for the call using a new
+  thread-local `prompt_store.temporary()` context manager; `run()` generates
+  with the active model (temperature 0.4, **no** max_tokens cap — a cap starved
+  Gemini's hidden thinking and produced mid-sentence cut-offs) and retries on
+  `stream_chat`'s `incomplete`/`truncated` flag (Gemini drops a stream
+  mid-word occasionally); `golden_output()` caches the golden sample per
+  block + provider + model so re-opening a test is instant.
+- Endpoints: `POST /api/prompts/demo` `{key}` → golden text/output/scenario
+  (cached), `POST /api/prompts/test` `{key, text}` → candidate output; both
+  refuse non-testable keys with 400. `GET /api/prompts` (and save/reset) now
+  attach `testable` + `demoScenario` per block.
+- Testable set: 37 of 102 blocks — the safe-tier prose defaults whose effect a
+  single ordinary generation shows (content intro/defaults incl. frequency +
+  length + summary/terminology variants, tone and depth hints,
+  outline/subheadings intros and defaults, `list.rules.short_titles`). Every
+  `tier: "careful"` block is excluded on purpose (they're parsed), as are
+  shared glue, templates, Spark rules/modes and image-judge prompts. A script
+  confirmed each testable block's golden text — and a sentinel candidate —
+  really lands in the assembled messages.
+- Verified end to end in the browser: open Settings → Prompts → Test on
+  `content.defaults.terminology`; golden sample (3.2k chars, includes `##
+  Summary` + `## Terminology`) loads from cache, editing the prompt with
+  “Please use a table.” and pressing Generate returns a table-based sample;
+  closing carries the edit into the card; Escape closes the tester without
+  closing Settings; tabs and dialog stack cleanly at 390px.
+
 ## 2026-11-20 (bundle config: added the restricted "Guest" bundle)
 
 - `key_bundles.json` (gitignored) now holds three passcodes: **Mom** and

@@ -48,18 +48,31 @@ provider is active. Only the selected provider's key is ever needed.
 
 **Prompt text is data.** Every instruction the app sends lives in
 `prompts.defaults.json` — the golden source of truth. Open **⚙ Settings →
-Advanced — prompt text** to see all of it, edit any block (tone hints, depth
-hints, length targets, diagram/image wording, Spark mode text, the image-search
-judge…), and **Save prompts**; edits are written to `prompts.local.json` (also
-gitignored) as sparse overrides and apply to the next generation. **Reset** on a
-block deletes that override, so it reverts to whatever `prompts.defaults.json`
-says *now* — including any later prompt fixes — and **Reset all** clears every
-override. The panel's *Preview* builds the exact system/user messages for a
-chosen mode, tone, depth and length, so you can see what the model will actually
-be told. Blocks marked ⚠ are parsed by the app (numbered-list output, Mermaid
-fences, `image-search` blocks, the Spark title line, the image judge's one-word
+Prompts** to see all of it, edit any block (tone hints, depth hints, length
+targets, diagram/image wording, Spark mode text, the image-search judge…), and
+**Save prompts**; edits are written to `prompts.local.json` (also gitignored) as
+sparse overrides and apply to the next generation. **Reset** on a block deletes
+that override, so it reverts to whatever `prompts.defaults.json` says *now* —
+including any later prompt fixes — and **Reset all** clears every override. The
+groups are sub-tabs (Content, Tone & depth, Outline & subheadings, …), and the
+panel's *Preview* builds the exact system/user messages for a chosen mode, tone,
+depth and length, so you can see what the model will actually be told. Blocks
+marked ⚠ are parsed by the app (numbered-list output, Mermaid fences,
+`image-search` blocks, the Spark title line, the image judge's one-word
 verdict) — editing those can silently break that feature. The golden file is
 read at startup, so editing it by hand needs a server restart; overrides do not.
+
+**Test a prompt before saving it.** Most prose-style blocks carry a **🧪 Test**
+button: it opens a dialog showing the golden text beside a fixed sample
+output (a short section about a made-up book, or an outline / subheadings list,
+built through the real prompt assembly), plus an editable copy of your prompt
+and its own sample output. Change the text — e.g. add “Please use a table.” to
+the Terminology prompt — and press **Generate sample** to see the effect
+without saving; closing copies the edit back into the card so *Save prompts* can
+keep it. Only blocks whose effect an ordinary generation can show are offered
+(app-parsed rules are not), and the golden sample is cached per model so
+re-opening a test is instant. It uses the model you're currently on, so a test
+does cost one small generation.
 
 
 **Or skip `.env` entirely** and configure everything from inside the running
@@ -327,9 +340,10 @@ time there's no key configured at all.
 | `llm.py` | Streaming + plain Chat Completions calls, for any OpenAI-compatible provider (DeepSeek, Gemini, …) |
 | `deepseek.py` | Deprecated alias for `llm.py` |
 | `prompts.py` | Prompt assembly (RULES vs overridable DEFAULTS), tone/depth, refine, context, templates — the text itself comes from `prompts.defaults.json` |
-| `prompt_store.py` | Loads the golden prompt text + sparse user overrides; reset/save for Settings → Advanced |
+| `prompt_store.py` | Loads the golden prompt text + sparse user overrides; reset/save for Settings → Prompts |
+| `prompt_demo.py` | Fixed sample request per testable prompt block (for the 🧪 Test dialog) |
 | `prompts.defaults.json` | **Golden source of truth** for every prompt string the app sends |
-| `prompts.local.json` | Your edits from Settings → Advanced (gitignored, created on first save) |
+| `prompts.local.json` | Your edits from Settings → Prompts (gitignored, created on first save) |
 | `sparks.py` | The ten Spark modes + `build_spark_messages` |
 | `store.py` | Book JSON persistence, per-book asset folders, versioned snapshots, import |
 | `rendering.py` | Shared Markdown → HTML (turns ```mermaid fences into figures) |

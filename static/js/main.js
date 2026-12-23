@@ -11,7 +11,8 @@ import { mountPaneResizer } from "./resize.js";
 import { mountMobileView, updateMobileSelection, showMobileView } from "./mobile-view.js";
 import { mountMobileMenu } from "./mobile-menu.js";
 import { mountSettings, openIfNoKey } from "./settings-panel.js";
-import { mountPromptsPanel } from "./prompts-panel.js";
+import { mountPromptsPanel, ensurePromptsLoaded } from "./prompts-panel.js";
+import { mountPromptTest } from "./prompt-test.js";
 import { mountTour } from "./tour.js";
 import {
   mountBookPicker, setBooks as setPickerBooks, setValue as setPickerValue,
@@ -134,6 +135,7 @@ const sparkEls = {
 const settingsEls = {
   openBtn: $("btn-settings"),
   backdrop: $("settings-modal"),
+  foot: $("settings-foot"),
   closeBtn: $("settings-close"),
   status: $("settings-status"),
   providerSelect: $("settings-provider"),
@@ -173,7 +175,7 @@ const settingsEls = {
 
 const promptsEls = {
   panel: $("prompts-panel"),
-  group: $("prompts-group"),
+  groups: $("prompts-groups"),
   filter: $("prompts-filter"),
   list: $("prompts-list"),
   status: $("prompts-status"),
@@ -187,12 +189,31 @@ const promptsEls = {
   previewOut: $("preview-out"),
 };
 
+const promptTestEls = {
+  backdrop: $("prompt-test-modal"),
+  title: $("prompt-test-title"),
+  scenario: $("prompt-test-scenario"),
+  golden: $("prompt-test-golden"),
+  goldenOut: $("prompt-test-golden-out"),
+  goldenState: $("prompt-test-golden-state"),
+  input: $("prompt-test-input"),
+  runBtn: $("prompt-test-run"),
+  status: $("prompt-test-status"),
+  out: $("prompt-test-out"),
+  model: $("prompt-test-model"),
+  closeBtn: $("prompt-test-close"),
+  closeBtn2: $("prompt-test-close2"),
+};
+
 mountTree(els.tree, { onSelect: (id) => store.select(id) });
 mountDock(dockEls);
 mountExport(exportEls);
 mountSpark(sparkEls);
 mountPaneResizer();
-mountSettings(settingsEls);
+mountSettings(settingsEls, {
+  // The prompt list is fetched the first time the Prompts tab is opened.
+  onTab: (tab) => { if (tab === "prompts") ensurePromptsLoaded(); },
+});
 mountMobileView({
   workspace: document.querySelector(".workspace"),
   nav: $("mobile-nav"),
@@ -202,6 +223,7 @@ mountMobileView({
   tree: els.tree,
 });
 mountPromptsPanel(promptsEls);
+mountPromptTest(promptTestEls);
 mountTour($("btn-tutorial"));
 
 els.tree.addEventListener("click", (e) => {
