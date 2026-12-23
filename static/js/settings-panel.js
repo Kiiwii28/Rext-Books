@@ -14,10 +14,13 @@ let providers = [];   // last /api/settings provider list (browser-safe: no keys
 let modelCombo = null;
 let activeTab = "ai";
 let onTabChange = null;
+let onAdminLost = null;
+let wasAdmin = false;
 
-export async function mountSettings(refs, { onTab } = {}) {
+export async function mountSettings(refs, { onTab, onAdminLost: lostAdmin } = {}) {
   els = refs;
   onTabChange = onTab || null;
+  onAdminLost = lostAdmin || null;
 
   // The three sections of the dialog (AI & keys / Book / Prompts). Kept as a
   // plain show/hide rather than routing: the dialog is opened from one button
@@ -152,7 +155,6 @@ async function open(prefetched) {
   els.pexelsInput.value = "";
   els.pexelsInput.type = "password";
   els.pexelsToggle.textContent = "👁";
-  els.pexelsInput.placeholder = s.hasPexelsKey ? "•••••••••••••• (saved — leave blank to keep)" : "Paste a Pexels API key…";
   paintPexelsUsage(s);
   setInline("");
   els.backdrop.hidden = false;
@@ -225,25 +227,27 @@ function applyLlmState(s) {
   }
   els.keyInput.disabled = managed.includes(s.provider);
   els.pexelsInput.disabled = managed.includes("pexels");
-  if (bundle.unlocked) {
-    els.keyInput.placeholder = managed.includes(s.provider)
-      ? `Supplied by the "${bundle.label}" key bundle`
-      : els.keyInput.placeholder;
-    els.pexelsInput.placeholder = managed.includes("pexels")
-      ? `Supplied by the "${bundle.label}" key bundle`
-      : els.pexelsInput.placeholder;
-  }
   paintKeyBundle(bundle);
+  paintAdminTabs(bundle);
 
   els.keyLabel.textContent = `${label} API key`;
   els.keyDest.textContent = label;
   els.keyInput.value = "";
   els.keyInput.type = "password";
   // Same convention as the Pexels field: a saved key is never echoed back, so
-  // say one is saved rather than leaving the box looking empty.
-  els.keyInput.placeholder = s.keySource === "settings"
-    ? "•••••••••••••• (saved — leave blank to keep)"
-    : (s.keyPlaceholder || "");
+  // say one is saved rather than leaving the box looking empty. A bundle that
+  // supplies the key says so instead (and loses that hint when it's locked or
+  // when Settings is reopened without it).
+  els.keyInput.placeholder = managed.includes(s.provider)
+    ? `Supplied by the "${bundle.label}" key bundle`
+    : s.keySource === "settings"
+      ? "•••••••••••••• (saved — leave blank to keep)"
+      : (s.keyPlaceholder || "");
+  els.pexelsInput.placeholder = managed.includes("pexels")
+    ? `Supplied by the "${bundle.label}" key bundle`
+    : (s.hasPexelsKey
+        ? "•••••••••••••• (saved — leave blank to keep)"
+        : "Paste a Pexels API key…");
   els.toggleBtn.textContent = "👁";
 
   els.modelLine.textContent = `${label} · ${s.model || ""}`;
@@ -285,25 +289,45 @@ function close() {
   toggleBundlePopover(false);   // never reopen Settings with a stray popover open
 }
 
-/** Switch between the dialog's three sections. The footer follows: the
- *  prompts tab has its own Save/Reset, and Remove/Test key only make sense
+/** Switch between the dialog's sections. The footer follows: the prompts and
+ *  passkeys tabs have their own buttons, and Remove/Test key only make sense
  *  next to the provider fields. */
 function setSettingsTab(name) {
-  if (!["ai", "book", "prompts"].includes(name)) name = "ai";
+  const tabs = ["ai", "book", "prompts", "passkeys"];
+  if (!tabs.includes(name)) name = "ai";
+  // A hidden tab is an admin-only one the current key hasn't unlocked.
+  const wanted = els.backdrop.querySelector(`[data-settings-tab="${name}"]`);
+  if (wanted && wanted.hidden) name = "ai";
   activeTab = name;
   for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
     const on = btn.dataset.settingsTab === name;
     btn.classList.toggle("active", on);
     btn.setAttribute("aria-selected", String(on));
   }
-  for (const tab of ["ai", "book", "prompts"]) {
+  for (const tab of tabs) {
     const panel = document.getElementById(`settings-tab-${tab}`);
     if (panel) panel.hidden = tab !== name;
   }
-  if (els.foot) els.foot.hidden = name === "prompts";
+  if (els.foot) els.foot.hidden = name === "prompts" || name === "passkeys";
   if (els.removeBtn) els.removeBtn.hidden = name !== "ai";
   if (els.testBtn) els.testBtn.hidden = name !== "ai";
   if (onTabChange) onTabChange(name);
+}
+
+/** Admin-only tabs (Prompts, Passkeys) appear only while an admin key bundle
+ *  is unlocked in this browser. The server enforces the same rule on the
+ *  endpoints — this just keeps the UI honest. */
+function paintAdminTabs(bundle) {
+  const admin = !!(bundle && bundle.unlocked && bundle.admin);
+  for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
+    const t = btn.dataset.settingsTab;
+    if (t === "prompts" || t === "passkeys") btn.hidden = !admin;
+  }
+  if (wasAdmin && !admin && onAdminLost) onAdminLost();
+  wasAdmin = admin;
+  if (!admin && (activeTab === "prompts" || activeTab === "passkeys")) {
+    setSettingsTab("ai");
+  }
 }
 
 /** The "master key" popover behind the header's key icon. Hidden entirely

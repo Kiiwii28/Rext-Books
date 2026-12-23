@@ -9,6 +9,56 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-23 (admin keys: Prompts/Passkeys tabs gated, new Passkeys editor)
+
+**Admin is now a property of a key bundle, and the prompt/passkey tools live
+behind it.**
+
+- `config.py` — `_parse_bundles` accepts `"admin": true` on a bundle entry and
+  keeps the raw `passcode` in memory (it used to be hashed away, so nothing
+  server-side could regenerate the env JSON). `key_bundle_info()` reports
+  `admin` for the unlocked bundle. New `admin_bundles()` returns every bundle
+  (passcode, label, provider, keys, admin, and `enabledModels` = the effective
+  allowed list via the extracted `_allowed_for()` helper) plus the provider
+  presets for the admin editor; the docstring marks it as the one
+  deliberately not-browser-safe view.
+- `app.py` — `_is_admin()`: true when no bundles are configured at all (plain
+  local install stays single-user), else only while the unlocked bundle has
+  `admin`. `_admin_only()` returns a 403 used by **every** `/api/prompts*`
+  route (get/save/reset/preview/demo/test) and by the new
+  `GET /api/admin/bundles`. Thus hiding the tabs in the UI is not what
+  enforces this.
+- Settings UI: the **Prompts** tab is now hidden unless an admin key bundle is
+  unlocked, alongside a new **Passkeys** tab (also admin-only). `settings-panel.js`
+  gains `paintAdminTabs()`: reveals both tabs on unlock, coerces the active tab
+  back to AI and fires `onAdminLost` → `passkeys-panel.resetPasskeys()` when
+  admin is lost (so the keys it loaded don't linger in the page).
+- **Passkeys tab** (`static/js/passkeys-panel.js`, new): dropdown of the
+  configured passkeys (label · passcode · admin), New / Delete, editable
+  label + passcode, default provider, **Admin** toggle, Gemini / DeepSeek /
+  Pexels key fields (password, with "Show keys"), and a per-provider model
+  checkbox tree (parent box = all models, indented model boxes, "1 of 4 models
+  allowed" summary; none or all ticked = no restriction). **Generate key string**
+  builds the one-line `REXTBOOKS_KEY_BUNDLES` JSON from the working copy, shown
+  in a readonly box with a **Copy** button, plus warnings for the cases the
+  server parser silently skips (passcode < 8 chars, duplicate passcode, no
+  LLM key, default provider without a key, no admin passkey at all). Nothing is
+  POSTed — the pasted env string is the change.
+- `key_bundles.json` (local, gitignored): `rb-KIWI282` marked `"admin": true`.
+  On Render the same flag has to be added to the env var's entry by hand once
+  (chicken-and-egg: the tab can't reveal itself before an admin key exists).
+- Verified: scratch server with an admin and a normal bundle — anonymous and
+  normal-bundle sessions get 403 on `/api/prompts*` and `/api/admin/bundles`,
+  the admin session gets 200 and the full bundle list; locking the admin bundle
+  drops admin back to 403. In the browser: tabs hidden for anonymous and for
+  the normal bundle, revealed on admin unlock; Passkeys tab loads the bundles,
+  model tree shows Guest's 2-of-4 gemini restriction indeterminate, editing a
+  tick and regenerating changes `models`, a new passkey gets a random `rk-…`
+  and serialises with its key/models; warnings fire for a missing key; Copy
+  copies; locking clears tabs, fields and generated output and returns to AI.
+  Also fixed the Pexels/key placeholder so "Supplied by the … bundle" no longer
+  lingers after locking or reopening Settings.
+
 ## 2026-12-23 (PDF export fixed; Settings tabs; prompt tester)
 
 **1. PDF export was producing a one-page `{"error":"not found"}` file (reported

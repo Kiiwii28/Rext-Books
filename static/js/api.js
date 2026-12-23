@@ -119,6 +119,10 @@ export function importBook(file) {
   return fetch("/api/books/import", { method: "POST", body: fd }).then(j);
 }
 
+/** Admin-only: the configured key bundles including their keys and passcodes,
+ *  for the Passkeys editor. 403 unless an admin bundle is unlocked. */
+export const getAdminBundles = () => fetch("/api/admin/bundles").then(j);
+
 /** Search for images matching a caption/keyword. `source` is "wikimedia",
  *  "pexels", or "auto" (Wikimedia first, Pexels as a fallback if it comes up short). */
 export const searchImages = (query, limit = 12, source = "wikimedia") =>

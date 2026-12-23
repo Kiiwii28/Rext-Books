@@ -111,6 +111,16 @@ whose top-level keys are the passcodes people type:
 }
 ```
 
+**Admin key.** Add `"admin": true` to your own entry (e.g. under `"rk-me-…"`)
+to make it the admin passkey: unlocking it shows the extra **Prompts** and
+**Passkeys** tabs in Settings. Do that once by hand in the env var — the
+Passkeys tab can't reveal itself before an admin key is recognised. Thereafter
+the Passkeys tab can generate the whole updated JSON string for you to paste
+back here (it needs to have the existing keys to do that, which is why its
+endpoint is admin-only). Without any `"admin": true` bundle, no one can reach
+the prompt editor or the passkeys editor on a hosted instance; with no bundles
+configured at all (plain local install) the app stays single-user and ungated.
+
 Generate a passcode with:
 
 ```bash

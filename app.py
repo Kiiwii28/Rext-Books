@@ -272,13 +272,40 @@ def api_test_settings():
 
 
 # --------------------------------------------------------------------------- #
-#  Prompt text (Settings → Advanced)                                           #
+#  Admin gate (key bundles marked "admin": true)                              #
+# --------------------------------------------------------------------------- #
+#
+# Admin rights are a property of the *unlocked key bundle*, never of anything
+# the browser sends: config._parse_bundles sets bundle["admin"] from the
+# "admin": true flag on a passkey entry, and only that passcode unlocks it for
+# this session. With no bundles configured at all (a plain local install) the
+# app is single-user, so nothing is gated.
+
+def _is_admin() -> bool:
+    if not config.bundles_configured():
+        return True
+    bundle = config.get_active_bundle()
+    return bool(bundle and bundle.get("admin"))
+
+
+def _admin_only():
+    """A ready 403 response when the caller isn't admin, else None."""
+    if _is_admin():
+        return None
+    return jsonify({
+        "error": "This needs an admin key. Unlock an admin passkey in Settings first.",
+    }), 403
+
+
+# --------------------------------------------------------------------------- #
+#  Prompt text (Settings → Prompts tab — admins only)                           #
 # --------------------------------------------------------------------------- #
 #
 # The golden text lives in prompts.defaults.json; user edits go to
 # prompts.local.json as sparse overrides. Nothing here touches the code path's
 # prompt assembly — it only edits the data that assembly reads, so an edit
-# applies to the very next generation.
+# applies to the very next generation. Every route here is admin-only: the tab
+# is hidden for a non-admin and the 403 is what actually enforces it.
 
 def _prompt_blocks_payload() -> list[dict]:
     """Blocks for the Settings → Prompts tab, each flagged with whether it can
@@ -295,11 +322,17 @@ def _prompt_blocks_payload() -> list[dict]:
 
 @app.get("/api/prompts")
 def api_get_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
     return jsonify({"blocks": _prompt_blocks_payload()})
 
 
 @app.post("/api/prompts")
 def api_save_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     blocks = data.get("blocks")
     if not isinstance(blocks, dict):
@@ -314,6 +347,9 @@ def api_save_prompts():
 
 @app.post("/api/prompts/reset")
 def api_reset_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     keys = data.get("keys")
     if keys is not None and not isinstance(keys, list):
@@ -324,6 +360,9 @@ def api_reset_prompts():
 
 @app.post("/api/prompts/preview")
 def api_preview_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     mode = data.get("mode") or "content"
     if mode not in prompts.MODES:
@@ -362,6 +401,9 @@ def _llm_failure(exc: Exception) -> tuple[dict, int]:
 @app.post("/api/prompts/demo")
 def api_prompt_demo():
     """Golden sample output for one block — the fixed reference example."""
+    denied = _admin_only()
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     key = (data.get("key") or "").strip()
     spec = prompt_demo.spec_for(key) if key else None
@@ -387,6 +429,9 @@ def api_prompt_demo():
 @app.post("/api/prompts/test")
 def api_prompt_test():
     """Sample output for the text the user is trying out (not saved)."""
+    denied = _admin_only()
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     key = (data.get("key") or "").strip()
     text = data.get("text")
@@ -406,6 +451,21 @@ def api_prompt_test():
         "model": config.get_llm_model(),
         "changed": text.strip() != prompt_store.default_text(key).strip(),
     })
+
+
+# --------------------------------------------------------------------------- #
+#  Admin: passkey (key bundle) editor                                         #
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/admin/bundles")
+def api_admin_bundles():
+    """The configured key bundles, **including their keys and passcodes**, for
+    the admin Passkeys editor. Admin-only: this is the one response that is
+    deliberately not browser-safe."""
+    denied = _admin_only()
+    if denied:
+        return denied
+    return jsonify(config.admin_bundles())
 
 
 @app.post("/render")

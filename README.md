@@ -211,6 +211,22 @@ Open <http://127.0.0.1:5000>.
   ones with `"models": [...]`, or pin one with `"model": "…"`). Settings then
   offers only the surviving models and the server refuses anything else. See the
   Render notes for the JSON shape and a passcode generator.
+- **Admin keys** — add `"admin": true` to a bundle and it becomes an admin key.
+  Unlocking that passcode in Settings is the only thing that reveals the
+  **Prompts** and **Passkeys** tabs; without one they don't exist, and the server
+  returns 403 on the prompt/admin endpoints regardless of what the UI asks for.
+  (With no key bundles configured at all — a plain local install — everything is
+  allowed, since there's no admin to distinguish.) The **Passkeys** tab is a
+  visual editor for the key bundles: pick one from the dropdown, change its
+  label/passcode, provider keys and Pexels key, tick exactly which models it may
+  use (a checkbox tree per provider: leave a provider unticked to allow all its
+  models), toggle Admin, add or delete passkeys — then **Generate key string**
+  gives the one-line JSON to paste into `REXTBOOKS_KEY_BUNDLES` (or
+  `key_bundles.json`), with a Copy button. Nothing is written by the editor
+  itself: the generated string is the change, so you can review it and paste it.
+  Because the editor needs the existing keys to be able to regenerate them, its
+  endpoint is admin-only and is the one response that includes real keys — never
+  send it to anyone without an admin passcode.
 - **Export** — **PDF** (15 palettes), **EPUB**, **Markdown**, or **JSON + images**
   (a `.zip` holding the book's own JSON plus an `Images/` folder with every picture
   it references, so a re-import keeps the pictures instead of showing broken

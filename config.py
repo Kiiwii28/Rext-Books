@@ -287,10 +287,13 @@ def _parse_model_map(raw: object, provider: str) -> dict[str, list[str]]:
 
 def _parse_bundles(raw: object) -> dict[str, dict]:
     """Normalise the configured JSON into
-    ``{id: {id, label, provider, model, models, keys}}``.
+    ``{id: {id, passcode, label, provider, model, models, excludeModels, admin, keys}}``.
 
-    Anything malformed is skipped rather than raising — a typo in an env var
-    must not stop the app booting for someone who isn't using bundles at all."""
+    ``passcode`` is kept in memory (never in a session cookie or browser
+    response) only so the admin passkeys editor can regenerate the
+    ``REXTBOOKS_KEY_BUNDLES`` JSON. Anything malformed is skipped rather than
+    raising — a typo in an env var must not stop the app booting for someone
+    who isn't using bundles at all."""
     out: dict[str, dict] = {}
     if not isinstance(raw, dict):
         return out
@@ -320,13 +323,17 @@ def _parse_bundles(raw: object) -> dict[str, dict]:
             # A pinned model is simply a one-item allow-list, so both spellings
             # go through the same checks further down.
             allowed[provider] = [model]
+        admin = entry.get("admin") is True or str(entry.get("admin")).strip().lower() in (
+            "1", "true", "yes", "on")
         out[_bundle_id(passcode)] = {
             "id": _bundle_id(passcode),
+            "passcode": passcode,
             "label": _clean(entry.get("label")) or "Key bundle",
             "provider": provider,
             "model": model,
             "models": allowed,
             "excludeModels": excluded,
+            "admin": admin,
             "keys": keys,
         }
     return out
@@ -418,19 +425,10 @@ def request_models() -> dict[str, str]:
     return dict(getattr(_ctx, "models", None) or {})
 
 
-def bundle_allowed_models(provider: str | None = None) -> list[str]:
-    """The models the unlocked bundle permits for ``provider`` — empty when the
-    bundle places no limit at all.
-
-    ``excludeModels`` is the usual "plan" spelling ("everything except these"),
-    so it is measured against the provider's own preset list; ``models`` narrows
-    further when both are given. A configuration that excludes *every* preset
-    model is treated as a typo and falls back to the provider's default model
-    rather than silently allowing everything."""
-    bundle = get_active_bundle()
-    if bundle is None:
-        return []
-    name = _normalize(provider or get_llm_provider())
+def _allowed_for(bundle: dict, provider: str) -> list[str]:
+    """The models ``bundle`` permits for ``provider`` — empty when it places no
+    limit on that provider at all (see ``bundle_allowed_models``)."""
+    name = _normalize(provider)
     allow = list(bundle["models"].get(name) or [])
     deny = bundle["excludeModels"].get(name) or []
     if allow:
@@ -443,6 +441,21 @@ def bundle_allowed_models(provider: str | None = None) -> list[str]:
         kept = [m for m in preset_models if m not in deny]
         return kept or [preset_models[0]]
     return []
+
+
+def bundle_allowed_models(provider: str | None = None) -> list[str]:
+    """The models the unlocked bundle permits for ``provider`` — empty when the
+    bundle places no limit at all.
+
+    ``excludeModels`` is the usual "plan" spelling ("everything except these"),
+    so it is measured against the provider's own preset list; ``models`` narrows
+    further when both are given. A configuration that excludes *every* preset
+    model is treated as a typo and falls back to the provider's default model
+    rather than silently allowing everything."""
+    bundle = get_active_bundle()
+    if bundle is None:
+        return []
+    return _allowed_for(bundle, provider or get_llm_provider())
 
 
 def bundle_providers() -> list[str]:
@@ -470,12 +483,16 @@ def key_bundle_info() -> dict:
     bundle = get_active_bundle()
     if bundle is None:
         return {"configured": bool(_bundles()), "unlocked": False, "providers": [],
-                "models": {}, "excludeModels": {}}
+                "models": {}, "excludeModels": {}, "admin": False}
     available = bundle_providers()
     return {
         "configured": True,
         "unlocked": True,
         "label": bundle["label"],
+        # Admin bundles unlock the Prompts tab and the Passkeys editor. Only
+        # ever true when an admin bundle is the one unlocked (never derived
+        # from a provider key or anything the browser sends).
+        "admin": bool(bundle.get("admin")),
         "providers": [k for k in _BUNDLE_KEY_NAMES if bundle["keys"].get(k)],
         # Which LLM providers this bundle can serve — the user may switch between
         # all of them (when there's more than one) without touching shared config.
@@ -491,6 +508,42 @@ def key_bundle_info() -> dict:
         # can stay quiet about it once the user has switched to another one.
         "modelProvider": bundle["provider"] if bundle["model"] else "",
     }
+
+
+def admin_bundles() -> dict:
+    """Everything the admin Passkeys editor needs to edit the keys and
+    regenerate the ``REXTBOOKS_KEY_BUNDLES`` JSON — **including secrets**.
+
+    Callers must check the caller is admin first (`app._is_admin`). The one
+    browser-safe view used elsewhere is ``key_bundle_info``; this one is only
+    ever reachable with an admin bundle unlocked in the caller's own session.
+
+    ``enabledModels`` is the *effective* allowed list for each provider (all of
+    the provider's models when unrestricted), so the editor's tickboxes show
+    the truth without having to know about allow-lists vs exclude-lists.
+    """
+    providers = [
+        {"id": name, "label": preset["label"],
+         "defaultModel": preset["default_model"], "models": list(preset["models"])}
+        for name, preset in PROVIDERS.items()
+    ]
+    bundles = []
+    for bundle in _bundles().values():
+        enabled: dict[str, list[str]] = {}
+        for name in PROVIDERS:
+            allowed = _allowed_for(bundle, name)
+            enabled[name] = allowed or list(_preset(name)["models"])
+        bundles.append({
+            "id": bundle["id"],
+            "passcode": bundle["passcode"],
+            "label": bundle["label"],
+            "provider": bundle["provider"],
+            "keys": {k: bundle["keys"].get(k, "") for k in _BUNDLE_KEY_NAMES},
+            "enabledModels": enabled,
+            "admin": bool(bundle.get("admin")),
+        })
+    return {"bundles": bundles, "providers": providers,
+            "keyNames": list(_BUNDLE_KEY_NAMES)}
 
 
 # --------------------------------------------------------------------------- #

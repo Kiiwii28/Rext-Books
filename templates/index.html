@@ -451,8 +451,12 @@
                   data-settings-tab="ai">AI &amp; keys</button>
           <button class="seg-btn" type="button" role="tab" aria-selected="false"
                   data-settings-tab="book">Book</button>
+          <!-- Admin-only tabs: settings-panel.js reveals them only when an
+               admin key bundle is unlocked in this browser. -->
           <button class="seg-btn" type="button" role="tab" aria-selected="false"
-                  data-settings-tab="prompts">Prompts</button>
+                  data-settings-tab="prompts" hidden>Prompts</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false"
+                  data-settings-tab="passkeys" hidden>Passkeys</button>
         </div>
 
         <!-- Tab 1: models, provider keys, Pexels -->
@@ -593,6 +597,94 @@
               </div>
               <pre id="preview-out" class="prompts-preview-out"></pre>
             </details>
+          </div>
+        </div>
+
+        <!-- Tab 4 (admin only): manage passkeys / key bundles -->
+        <div id="settings-tab-passkeys" class="settings-tab" role="tabpanel" hidden>
+          <div id="passkeys-panel">
+            <div class="field">
+              <span class="field-label">Passkey</span>
+              <div class="passkey-picker-row">
+                <select id="passkeys-select" autocomplete="off" aria-label="Passkey to edit"></select>
+                <button id="passkeys-new" class="btn ghost sm" type="button">＋ New</button>
+                <button id="passkeys-delete" class="btn ghost danger sm" type="button">Delete</button>
+              </div>
+              <p class="export-note">
+                This is the passcode people type under 🔑 to unlock a set of keys.
+                Edits here are a working copy only: press <b>Generate key string</b>
+                at the bottom and paste the result into <code>REXTBOOKS_KEY_BUNDLES</code>
+                (or <code>key_bundles.json</code> beside the app) to make it live.
+              </p>
+            </div>
+
+            <div class="passkey-grid">
+              <label class="field">
+                <span class="field-label">Label</span>
+                <input id="passkeys-label" type="text" placeholder="e.g. Guest" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span class="field-label">Passcode</span>
+                <input id="passkeys-code" type="text" placeholder="rk-…" autocomplete="off" spellcheck="false" />
+              </label>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Default provider</span>
+              <select id="passkeys-provider" autocomplete="off"></select>
+              <p class="export-note">Which provider this passkey starts on when unlocked.</p>
+            </div>
+
+            <label class="passkey-toggle-row">
+              <span>
+                <span class="field-label">Admin</span>
+                <span class="export-note">Can see the Prompts and Passkeys tabs and change them.</span>
+              </span>
+              <input id="passkeys-admin" type="checkbox" />
+            </label>
+
+            <div class="field">
+              <span class="field-label">API keys</span>
+              <div class="passkey-keys">
+                <label class="passkey-key-row">
+                  <span>Google Gemini</span>
+                  <input id="passkeys-gemini" type="password" placeholder="AIza…"
+                         autocomplete="off" spellcheck="false" />
+                </label>
+                <label class="passkey-key-row">
+                  <span>DeepSeek</span>
+                  <input id="passkeys-deepseek" type="password" placeholder="sk-…"
+                         autocomplete="off" spellcheck="false" />
+                </label>
+                <label class="passkey-key-row">
+                  <span>Pexels <span class="hint">(optional, image search)</span></span>
+                  <input id="passkeys-pexels" type="password" placeholder="Pexels API key…"
+                         autocomplete="off" spellcheck="false" />
+                </label>
+              </div>
+              <label class="passkey-show-row">
+                <input id="passkeys-show" type="checkbox" /> <span>Show keys</span>
+              </label>
+            </div>
+
+            <div class="field">
+              <span class="field-label">Models this passkey may use</span>
+              <div id="passkeys-models" class="passkey-models"></div>
+              <p class="export-note">
+                Tick specific models to limit the passkey to them. Leave a provider unticked
+                (or tick all of them) to allow every model it offers — only providers with a
+                key above can be used anyway.
+              </p>
+            </div>
+
+            <div class="passkey-generate">
+              <button id="passkeys-generate" class="btn primary sheen" type="button">Generate key string</button>
+              <button id="passkeys-copy" class="btn ghost" type="button" hidden>Copy</button>
+              <span id="passkeys-status" class="export-note"></span>
+            </div>
+            <textarea id="passkeys-out" class="passkey-output" rows="4" readonly
+                      spellcheck="false" hidden></textarea>
+            <div id="passkeys-warnings" class="passkey-warnings" hidden></div>
           </div>
         </div>
       </div>

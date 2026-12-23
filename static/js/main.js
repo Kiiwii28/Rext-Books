@@ -13,6 +13,7 @@ import { mountMobileMenu } from "./mobile-menu.js";
 import { mountSettings, openIfNoKey } from "./settings-panel.js";
 import { mountPromptsPanel, ensurePromptsLoaded } from "./prompts-panel.js";
 import { mountPromptTest } from "./prompt-test.js";
+import { mountPasskeysPanel, ensurePasskeysLoaded, resetPasskeys } from "./passkeys-panel.js";
 import { mountTour } from "./tour.js";
 import {
   mountBookPicker, setBooks as setPickerBooks, setValue as setPickerValue,
@@ -205,14 +206,40 @@ const promptTestEls = {
   closeBtn2: $("prompt-test-close2"),
 };
 
+const passkeysEls = {
+  select: $("passkeys-select"),
+  newBtn: $("passkeys-new"),
+  deleteBtn: $("passkeys-delete"),
+  label: $("passkeys-label"),
+  code: $("passkeys-code"),
+  provider: $("passkeys-provider"),
+  admin: $("passkeys-admin"),
+  gemini: $("passkeys-gemini"),
+  deepseek: $("passkeys-deepseek"),
+  pexels: $("passkeys-pexels"),
+  show: $("passkeys-show"),
+  models: $("passkeys-models"),
+  generate: $("passkeys-generate"),
+  copy: $("passkeys-copy"),
+  status: $("passkeys-status"),
+  out: $("passkeys-out"),
+  warnings: $("passkeys-warnings"),
+};
+
 mountTree(els.tree, { onSelect: (id) => store.select(id) });
 mountDock(dockEls);
 mountExport(exportEls);
 mountSpark(sparkEls);
 mountPaneResizer();
 mountSettings(settingsEls, {
-  // The prompt list is fetched the first time the Prompts tab is opened.
-  onTab: (tab) => { if (tab === "prompts") ensurePromptsLoaded(); },
+  // Admin-only tabs fetch their content the first time they are opened.
+  onTab: (tab) => {
+    if (tab === "prompts") ensurePromptsLoaded();
+    if (tab === "passkeys") ensurePasskeysLoaded();
+  },
+  // Locking (or unlocking a non-admin passkey) drops admin rights — forget the
+  // keys the Passkeys editor had loaded rather than leaving them on screen.
+  onAdminLost: () => resetPasskeys(),
 });
 mountMobileView({
   workspace: document.querySelector(".workspace"),
@@ -224,6 +251,7 @@ mountMobileView({
 });
 mountPromptsPanel(promptsEls);
 mountPromptTest(promptTestEls);
+mountPasskeysPanel(passkeysEls);
 mountTour($("btn-tutorial"));
 
 els.tree.addEventListener("click", (e) => {
