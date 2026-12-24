@@ -953,11 +953,12 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 .markdown-body .callout-title {
   display: flex; align-items: flex-start; gap: 8px;
   font-size: 15px; font-weight: 600; line-height: 1.35;
-  color: var(--ci);
+  color: var(--ci); overflow-wrap: anywhere;
 }
+.markdown-body .callout-title-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .markdown-body .callout-icon { display: inline-flex; flex: none; width: 18px; height: 18px; margin-top: 0; }
 .markdown-body .callout-icon svg { display: block; width: 100%; height: 100%; }
-.markdown-body .callout-body { margin-top: 5px; padding-left: 26px; font-size: 14.5px; line-height: 1.55; }
+.markdown-body .callout-body { margin-top: 5px; padding-left: 26px; font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; }
 .markdown-body .callout-body > :first-child { margin-top: 0; }
 .markdown-body .callout-body > :last-child { margin-bottom: 0; }
 .markdown-body .callout-body p { margin: 0.45em 0; }

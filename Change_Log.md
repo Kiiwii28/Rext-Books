@@ -9,6 +9,38 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 17:50 (callout title MathML rendered raw + glued heading repair)
+
+- Investigated two callout-rendering bugs visible in the user's screenshots:
+  1. Callout titles containing inline math showed raw HTML/MathML such as
+     `<span class="math-inline"><math xmlns="http://www.w3.org/1998/Math/MathML"
+     ...>` (the "link/URL" text) instead of a rendered formula. Cause:
+     `render_markdown` converts LaTeX to MathML **before** `apply_callouts`, so
+     `_render_callout` received a generated `<span class="math-inline">` in the
+     title and `_html.escape` escaped that whole span. Fixed in `callouts.py`
+     with `_escape_title`, which preserves only server-generated math spans
+     while still escaping ordinary title text; the title content is now wrapped
+     in `<span class="callout-title-text">` so the flex title layout keeps the
+     icon + wrapped title aligned.
+  2. A section heading appeared with literal `##` inside a green callout (e.g.
+     `...treatments.## Case Study: ...`). The model had glued the next section
+     heading onto the callout title/body line, so the whole heading became
+     plain text inside the card. Added `_split_glued_heading` in `callouts.py`:
+     an embedded ATX marker (after sentence punctuation, or `##`+ anywhere in
+     the title/body) is split out and emitted after the callout, so it renders
+     as a real heading again. `Tip # 1` / `C#` titles and inline code spans are
+     not split; verified.
+- CSS (`style.css` and `callouts.export_css`): `.callout-title-text` flex +
+  `min-width: 0` and `overflow-wrap: anywhere` on callout titles/bodies so long
+  titles/URLs stay inside the card in preview, PDF and EPUB.
+- Verified rendered HTML for math titles, glued headings, nested callouts,
+  normal/bold titles, C# titles and body headings; rendered every saved book
+  section (0 errors); `export.book_to_html` includes the real MathML span and
+  puts the recovered heading outside the callout; headless Chrome screenshot
+  visually confirmed the fixed cards. Synced `callouts.py`,
+  `style.css` and the previously updated `prompts.defaults.json` to
+  `dist-portable/Rextbooks/`, compiled, and restarted the dev server.
+
 ## 2026-12-24 17:40 (images skipped when diagrams + callouts are both enabled)
 
 - Investigated the report that images stop generating when **images + callouts

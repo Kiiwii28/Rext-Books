@@ -137,6 +137,24 @@ _QUOTE_LINE = re.compile(r'^[ ]{0,3}>')
 _STRIP_QUOTE = re.compile(r'^[ ]{0,3}>[ ]?(.*)$')
 _FENCE_LINE = re.compile(r'^[ \t]*(```+|~~~+)')
 
+# The model sometimes forgets the line break after a callout (most often a
+# heading-only `done` callout) and glues the next section's ATX heading onto
+# the title line: "> [!done] You can now ... treatments.## Case Study".
+# Left alone, the whole heading becomes plain title text inside the callout.
+# An ATX marker needs whitespace after it and must not be part of something
+# like "C#" or a URL; split it out so it still renders as the next section
+# heading instead of visibly overflowing the callout.
+_GLUED_HEADING = re.compile(
+    r'(?:(?<=[.!?])[ \t]*(?<!\\)#{1,6}|(?<!\\)#{2,6})[ \t]+\S'
+)
+# Math is converted before callout parsing (rendering.render_markdown), so a
+# title like "General Intelligence ($g$)" arrives here with a generated
+# MathML span. Keep those generated spans intact when escaping the rest of
+# the title; escaping the whole thing printed the raw HTML/MathML URL.
+_MATH_SPAN = re.compile(
+    r'<span class="math-inline"><math\b.*?</math></span>', re.DOTALL
+)
+
 
 def _clean_type(raw: str) -> str:
     return re.sub(r'[^a-z0-9_-]+', "", str(raw or "").strip().lower())
@@ -186,6 +204,34 @@ def _callout_title(rest: str, default_title: str) -> str:
     return title or default_title
 
 
+def _split_glued_heading(rest: str) -> tuple[str, str | None]:
+    """Separate an ATX heading accidentally concatenated onto a callout
+    title/body line: ``"text.## Heading"`` -> ``("text.", "## Heading")``."""
+    m = _GLUED_HEADING.search(rest or "")
+    if not m:
+        return rest, None
+    # Never split inside an inline code span (e.g. `` `a## b` ``).
+    if (rest[:m.start()].count("`") % 2):
+        return rest, None
+    before = rest[:m.start()].rstrip()
+    if not before.strip():
+        return rest, None
+    return before, rest[m.start():].strip()
+
+
+def _escape_title(title: str) -> str:
+    """Escape a callout title while preserving server-generated inline
+    MathML spans (see ``_MATH_SPAN``)."""
+    out: list[str] = []
+    pos = 0
+    for m in _MATH_SPAN.finditer(title):
+        out.append(_html.escape(title[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_html.escape(title[pos:]))
+    return "".join(out)
+
+
 def _render_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
     cid, default_title = lookup(raw_type)
     title = _callout_title(rest, default_title)
@@ -197,13 +243,14 @@ def _render_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
     else:
         body_html = ""
 
-    title_html = _html.escape(title)
+    title_html = _escape_title(title)
     body = (f'<div class="callout-body">\n{body_html}\n</div>\n'
             if body_html else "")
     return (
         f'<div class="callout callout-{cid}" data-callout="{cid}">\n'
         f'<div class="callout-title"><span class="callout-icon" '
-        f'data-icon="{cid}"></span>{title_html}</div>\n'
+        f'data-icon="{cid}"></span><span class="callout-title-text">'
+        f'{title_html}</span></div>\n'
         f'{body}</div>'
     )
 
@@ -259,11 +306,26 @@ def apply_callouts(text: str) -> str:
         return text
 
     def handle(m: re.Match, body: list[str]):
+        rest, glued = _split_glued_heading(m.group("rest") or "")
+        trailing: list[str] = []
+        if glued is None:
+            for idx, line in enumerate(body):
+                before, body_glued = _split_glued_heading(line)
+                if body_glued:
+                    trailing = body[idx + 1:]
+                    body = body[:idx] + ([before] if before.strip() else [])
+                    glued = body_glued
+                    break
         try:
-            html = _render_callout(m.group("type"), m.group("rest") or "", body)
+            html = _render_callout(m.group("type"), rest, body)
         except Exception:
             return None
-        return [html, ""]
+        out = [html, ""]
+        if glued:
+            out.extend([glued, ""])
+            if trailing:
+                out.extend(trailing)
+        return out
 
     return _scan(text, handle)
 
@@ -332,12 +394,14 @@ def export_css(p: dict[str, str] | None = None) -> str:
         f" color: {text};"
         " break-inside: avoid; page-break-inside: avoid; }",
         ".callout-title { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue',"
-        " Arial, sans-serif; font-size: 10.5pt; font-weight: 600; line-height: 1.35; }",
+        " Arial, sans-serif; font-size: 10.5pt; font-weight: 600; line-height: 1.35;"
+        " overflow-wrap: anywhere; }",
+        ".callout-title-text { overflow-wrap: anywhere; }",
         ".callout-icon { display: inline-block; width: 13pt; height: 13pt;"
         " vertical-align: -2pt; margin-right: 5pt; }",
         ".callout-icon svg { display: block; width: 100%; height: 100%; }",
         ".callout-body { margin-top: 3.5pt; margin-left: 18pt; font-size: 10pt;"
-        " line-height: 1.5; }",
+        " line-height: 1.5; overflow-wrap: anywhere; }",
         ".callout-body > :first-child { margin-top: 0; }",
         ".callout-body > :last-child { margin-bottom: 0; }",
         ".callout-body p { margin: .45em 0; }",
