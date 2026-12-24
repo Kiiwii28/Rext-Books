@@ -517,6 +517,16 @@ _VEGA_FORBIDDEN_KEYS = {"url", "href", "loader"}
 _VEGA_DEFAULT_WIDTH = 520
 _VEGA_DEFAULT_HEIGHT = 280
 _VEGA_FRAME_KEYS = ("facet", "repeat", "concat", "hconcat", "vconcat")
+# A small model sometimes copies a data-object key into an encoding channel
+# (e.g. "color": {"group": "group", "field": "group", "type": "nominal"}).
+# Vega-Lite rejects unknown channel-definition keys, so keep only real ones.
+_VEGA_CHANNEL_KEYS = {
+    "field", "type", "value", "datum", "title", "scale", "axis", "legend",
+    "sort", "stack", "aggregate", "timeUnit", "bin", "condition", "order",
+    "bandPosition", "impute", "format", "formatType", "header", "spacing",
+    "padding", "offset", "width", "height", "align", "center", "baseline",
+    "dx", "dy",
+}
 
 
 def _vega_channel_type(channel) -> str:
@@ -556,13 +566,16 @@ def _vega_fix_bar_encoding(enc: dict, mark_type: str) -> None:
                 scale["zero"] = True
 
         # Bar charts with a colour field are stacked by default in Vega-Lite;
-        # add the offset channel so different series sit side by side.
+        # add the offset channel so different series sit side by side. An
+        # explicit stack: null/false also means "not stacked", so honour it
+        # by adding the offset rather than letting the bars overlap.
         colour = enc.get("color")
         band = enc.get(band_key)
         band_field = band.get("field") if isinstance(band, dict) else None
+        has_stack = bool(enc.get("stack")) or bool(value_ch.get("stack"))
         if (offset_key not in enc and isinstance(colour, dict)
                 and colour.get("field") and colour.get("field") != band_field
-                and "stack" not in value_ch and "stack" not in enc):
+                and not has_stack):
             ctype = str(colour.get("type") or "nominal").strip().lower()
             if ctype in ("nominal", "ordinal"):
                 enc[offset_key] = {"field": colour["field"],
@@ -577,8 +590,15 @@ def _vega_fix_view(view: dict) -> None:
         mark_type = mark["type"].strip().lower()
     else:
         mark_type = ""
-    if mark_type and isinstance(view.get("encoding"), dict):
-        _vega_fix_bar_encoding(view["encoding"], mark_type)
+    encoding = view.get("encoding")
+    if isinstance(encoding, dict):
+        for channel, ch in list(encoding.items()):
+            if isinstance(ch, dict):
+                encoding[channel] = {
+                    k: v for k, v in ch.items() if k in _VEGA_CHANNEL_KEYS
+                }
+        if mark_type:
+            _vega_fix_bar_encoding(encoding, mark_type)
     for sub in view.get("layer") or []:
         if isinstance(sub, dict):
             _vega_fix_view(sub)
@@ -595,6 +615,9 @@ def _normalise_vega_spec(spec: dict) -> dict:
             spec["width"] = _VEGA_DEFAULT_WIDTH
         if spec.get("height") in (None, "container"):
             spec["height"] = _VEGA_DEFAULT_HEIGHT
+        # `resolve` is only meaningful on facet/concat specs; leaving it on a
+        # single view is invalid (a common model copy-paste).
+        spec.pop("resolve", None)
     _vega_fix_view(spec)
     return spec
 

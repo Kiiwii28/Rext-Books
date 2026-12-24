@@ -282,58 +282,84 @@ def _rgba(hex_color: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
+def _mix(fg: str, bg: str, alpha: float) -> str:
+    """Opaque blend of fg over bg (alpha = weight of fg), for print/EPUB."""
+    fr, fg_, fb = _rgb(fg)
+    br, bg_, bb = _rgb(bg)
+    return "#{:02x}{:02x}{:02x}".format(
+        max(0, min(255, round(alpha * fr + (1 - alpha) * br))),
+        max(0, min(255, round(alpha * fg_ + (1 - alpha) * bg_))),
+        max(0, min(255, round(alpha * fb + (1 - alpha) * bb))),
+    )
+
+
 def export_css(p: dict[str, str] | None = None) -> str:
     """CSS for structured blocks in the PDF/Pages and EPUB documents."""
     palette = p or {
         "bg": "#FFFFFF", "text": "#1F2430", "heading": "#111418",
         "accent": "#3355DD", "muted": "#6B7280",
     }
+    bg = palette.get("bg", "#FFFFFF")
+    text = palette.get("text", "#1F2430")
     accent = palette.get("accent", "#3355DD")
-    heading = palette.get("heading", "#111418")
     muted = palette.get("muted", "#6B7280")
+    # Mirrors style.css: an outer tinted card around the whole block, a muted
+    # uppercase label, no heavy borders — the look the live preview uses.
+    title_ink = _mix(muted, text, 0.38)
     return f"""
-.structured-figure {{ margin: 1.2em auto; break-inside: avoid; page-break-inside: avoid; }}
-.structured-title {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 9.5pt;
-  font-weight: 700; color: {heading}; margin: 0 0 6pt; }}
+.structured-figure {{ margin: 1.4em auto; padding: 10.5pt; border-radius: 7pt;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  background: {_mix(accent, bg, 0.05)}; border: .75pt solid {_rgba(accent, 0.16)};
+  break-inside: avoid; page-break-inside: avoid; }}
+.structured-title {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 8.5pt;
+  font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+  color: {title_ink}; margin: 0 0 7.5pt; }}
 
 /* stats cards */
 .stats-grid {{ display: block; }}
-.stats-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(105pt, 1fr)); gap: 7pt; }}
-.stat-card {{ padding: 8pt 9pt; border: .75pt solid {_rgba(accent, 0.32)};
-  border-left: 3pt solid {accent}; border-radius: 5pt; background: {_rgba(accent, 0.09)};
-  margin: 0 0 6pt; break-inside: avoid; page-break-inside: avoid; }}
-.stat-value {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 16pt;
-  font-weight: 800; line-height: 1.15; color: {accent}; }}
-.stat-label {{ font-size: 9pt; font-weight: 700; color: {palette.get('text', '#1F2430')}; margin-top: 2pt; }}
-.stat-note {{ font-size: 8.5pt; color: {muted}; margin-top: 2pt; }}
+.stats-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(105pt, 1fr)); gap: 7.5pt; }}
+.stat-card {{ padding: 9pt 10pt; border: .75pt solid {_rgba(accent, 0.28)};
+  border-left: 2.25pt solid {accent}; border-radius: 6.5pt;
+  background: {_rgba(accent, 0.08)}; margin: 0 0 6pt;
+  break-inside: avoid; page-break-inside: avoid; }}
+.stat-value {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 17pt;
+  font-weight: 800; line-height: 1.1; color: {accent}; font-variant-numeric: tabular-nums; }}
+.stat-label {{ font-size: 9.5pt; font-weight: 700; color: {text}; margin-top: 3pt; }}
+.stat-note {{ font-size: 8.5pt; color: {muted}; margin-top: 2pt; line-height: 1.4; }}
 
 /* two-column comparison */
 .compare-grid {{ display: block; }}
-.compare-grid {{ display: flex; flex-wrap: wrap; gap: 7pt; }}
+.compare-grid {{ display: flex; flex-wrap: wrap; gap: 7.5pt; }}
 .compare-col {{ flex: 1 1 150pt; padding: 8pt 9pt; border: .75pt solid {_rgba(accent, 0.28)};
-  border-radius: 5pt; background: {_rgba(accent, 0.07)}; margin: 0 0 6pt; }}
+  border-radius: 6.5pt; background: {_rgba(accent, 0.07)}; margin: 0 0 6pt; }}
 .compare-right {{ border-color: {_rgba(muted, 0.45)}; background: {_rgba(muted, 0.10)}; }}
 .compare-head {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 9.5pt;
-  font-weight: 700; color: {heading}; margin-bottom: 4pt; }}
-.compare-left .compare-head {{ color: {accent}; }}
+  font-weight: 700; color: {accent}; margin-bottom: 4pt; }}
+.compare-right .compare-head {{ color: {title_ink}; }}
 .compare-col ul {{ margin: 0; padding-left: 1.2em; }}
 .compare-col li {{ font-size: 9pt; margin: 2pt 0; }}
 
 /* numbered steps */
 .steps-list {{ list-style: none; padding-left: 0; margin: 0; }}
-.step-item {{ display: block; margin: 0 0 7pt; }}
-.step-num {{ display: inline-block; width: 16pt; height: 16pt; line-height: 16pt;
+.step-item {{ display: flex; gap: 7.5pt; align-items: flex-start; padding: 6pt 0;
+  border-bottom: .75pt dashed {_rgba(accent, 0.18)}; margin: 0; }}
+.step-item:last-child {{ border-bottom: 0; padding-bottom: 0; }}
+.step-num {{ flex: none; width: 18pt; height: 18pt; line-height: 18pt;
   text-align: center; border-radius: 50%; background: {accent}; color: #fff;
-  font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 8.5pt; font-weight: 700; }}
-.step-body {{ display: inline-block; vertical-align: top; }}
-.step-title {{ font-size: 9.5pt; color: {palette.get('text', '#1F2430')}; }}
-.step-desc {{ display: block; font-size: 9pt; color: {muted}; margin-top: 1pt; }}
+  font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 8.5pt; font-weight: 800; }}
+.step-body {{ flex: 1; }}
+.step-title {{ display: block; font-size: 9.5pt; color: {text}; }}
+.step-desc {{ display: block; font-size: 9pt; color: {muted}; margin-top: 1.5pt; line-height: 1.45; }}
 
 /* dated timeline */
-.timeline-list {{ list-style: none; padding-left: 0; margin: 0;
-  border-left: 2pt solid {_rgba(accent, 0.45)}; }}
-.timeline-item {{ display: block; margin: 0 0 8pt 10pt; }}
-.timeline-period {{ font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 9pt;
-  font-weight: 700; color: {accent}; margin-right: 6pt; }}
-.timeline-desc {{ font-size: 9pt; color: {palette.get('text', '#1F2430')}; }}
+.timeline-list {{ list-style: none; padding-left: 14pt; margin: 0;
+  border-left: 1.5pt solid {_rgba(accent, 0.40)}; }}
+.timeline-item {{ position: relative; padding: 2pt 0 9pt; }}
+.timeline-item:last-child {{ padding-bottom: 0; }}
+.timeline-item::before {{ content: ""; position: absolute; left: -18pt; top: 4pt;
+  width: 7pt; height: 7pt; border-radius: 50%; background: {accent};
+  box-shadow: 0 0 0 2.5pt {_rgba(accent, 0.22)}; }}
+.timeline-period {{ display: block; font-family: 'Helvetica Neue', Arial, sans-serif;
+  font-size: 8.5pt; font-weight: 800; color: {accent}; letter-spacing: .02em; }}
+.timeline-desc {{ display: block; font-size: 9.75pt; color: {text}; margin-top: 1pt; line-height: 1.45; }}
 """

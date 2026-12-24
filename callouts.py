@@ -179,13 +179,34 @@ def _render_body(markdown_text: str) -> str:
     return rendering.render_fragment(markdown_text)
 
 
-def _render_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
-    cid, default_title = lookup(raw_type)
+def _callout_title(rest: str, default_title: str) -> str:
     title = (rest or "").strip()
     if title[:1] in ("-", "+") and title[1:2] in ("", " "):
         title = title[1:].strip()       # tolerate a fold marker we don't render
-    if not title:
-        title = default_title
+    return title or default_title
+
+
+def _demote_duplicate_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
+    """HTML for a repeated callout type: an ordinary blockquote that keeps the
+    heading and body but loses the callout styling, so the one-type-once rule
+    is visibly respected without deleting the model's content."""
+    cid, default_title = lookup(raw_type)
+    title = _callout_title(rest, default_title)
+    body_md = "\n".join(body_lines).strip("\n")
+    if body_md.strip():
+        body_md = apply_callouts(body_md)
+        body_html = _render_body(body_md).strip()
+    else:
+        body_html = ""
+    title_html = _html.escape(title, quote=False)
+    return (f'<blockquote class="callout-duplicate" data-callout-duplicate="{cid}">\n'
+            f'<p><strong>{title_html}</strong></p>\n'
+            f'{body_html}\n</blockquote>')
+
+
+def _render_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
+    cid, default_title = lookup(raw_type)
+    title = _callout_title(rest, default_title)
 
     body_md = "\n".join(body_lines).strip("\n")
     if body_md.strip():
@@ -251,15 +272,30 @@ def apply_callouts(text: str) -> str:
     ordinary blockquotes (and anything malformed) are left alone for
     Python-Markdown to render as a normal blockquote. If rendering one callout
     ever raises, that block is left as a plain blockquote too — a failed
-    callout can never take the surrounding section down with it."""
+    callout can never take the surrounding section down with it.
+
+    A callout type is only styled once per rendered section: a repeated type
+    is demoted to an ordinary blockquote (content kept) so a model that forgets
+    the one-type-once rule can't produce visually duplicated callouts."""
     if not text or "[!" not in text:
         return text
 
+    seen_types: set[str] = set()
+
     def handle(m: re.Match, body: list[str]):
+        raw_type = m.group("type")
+        cid, _ = lookup(raw_type)
+        if cid in seen_types:
+            try:
+                html = _demote_duplicate_callout(raw_type, m.group("rest") or "", body)
+            except Exception:
+                return None
+            return [html, ""]
         try:
-            html = _render_callout(m.group("type"), m.group("rest") or "", body)
+            html = _render_callout(raw_type, m.group("rest") or "", body)
         except Exception:
             return None
+        seen_types.add(cid)
         return [html, ""]
 
     return _scan(text, handle)

@@ -131,6 +131,26 @@ def _frequency_key(prefix: str, value: str) -> str:
 
 
 DIAGRAM_KINDS = ("mermaid", "blocks", "vega")
+_DIAGRAM_LABELS = {
+    "mermaid": "Mermaid diagrams (```mermaid blocks)",
+    "blocks": "structured blocks (```stats, ```compare, ```steps or ```timeline blocks)",
+    "vega": "Vega-Lite charts (```vega blocks)",
+}
+
+
+def _diagram_scope_rule(kinds: set[str]) -> str:
+    """Explicit enabled/disabled engine rule for any subset of engines.
+
+    The positive per-engine guides only mention enabled formats, but a model
+    can still invent a disabled one from habit or from a caption/image rule.
+    Stating both lists in one RULE makes the prohibition unambiguous."""
+    enabled = [ _DIAGRAM_LABELS[k] for k in DIAGRAM_KINDS if k in kinds ]
+    disabled = [ _DIAGRAM_LABELS[k] for k in DIAGRAM_KINDS if k not in kinds ]
+    def join(items: list[str]) -> str:
+        return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    return (prompt_store.get("content.rules.diagram.only")
+            .replace("{enabled}", join(enabled))
+            .replace("{disabled}", " or ".join(disabled)))
 
 
 def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False,
@@ -171,6 +191,8 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
     if not kinds:
         rules.append(prompt_store.get("content.rules.diagram.off"))
     else:
+        if len(kinds) < len(DIAGRAM_KINDS):
+            rules.append(_diagram_scope_rule(kinds))
         if "mermaid" in kinds:
             rules.append(prompt_store.get("content.rules.diagram.on"))
         if "blocks" in kinds:

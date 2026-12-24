@@ -9,6 +9,45 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 16:27 (disabled-engine leaks, callout duplicates, Vega guardrails & structured-block export parity)
+
+- **Disabled diagram engines could still be suggested** (`prompts.defaults.json`,
+  `prompts.py`): a Vega-only prompt contained Mermaid in the image rule and
+  named all three formats in the frequency/caption/choice wording, which is why
+  Mermaid diagrams appeared even with its checkbox off. Rewrote those blocks to
+  be engine-neutral, made the multi-engine preference rule generic, and added
+  `content.rules.diagram.only` (with `{enabled}`/`{disabled}` filled at assembly
+  time) whenever a subset of engines is selected, explicitly forbidding every
+  disabled engine. Verified every non-empty engine subset has no positive mention
+  of a disabled format; a real Gemini Vega-only generation produced exactly one
+  `vega` fence, zero Mermaid/structured fences, and 0 errors.
+- **Duplicate callout types** (`callouts.py`, `prompts.defaults.json`): the
+  prompt now adds an explicit final duplicate check (including across
+  continuation/extension text and naming `note`/`attention`), and the renderer
+  enforces the rule deterministically per section — the first callout of a type
+  renders normally, later callouts of the same type become plain HTML
+  blockquotes with their title/body preserved instead of repeated styled cards.
+  Word-count stripping still removes duplicates too.
+- **Vega guardrails** (`rendering.py`, `prompts.defaults.json`): added
+  encoding-channel key cleaning (strips stray keys such as `"group": "group"`),
+  dropped `resolve` on single views, honoured explicit `stack: null/false` by
+  adding `xOffset`/`yOffset`, and added concise field/type/valid-key guidance to
+  the Vega prompt. Did not copy the external guardrail block verbatim — its
+  `zero:false` bar advice conflicts with our zero-baseline normalizer; our
+  renderer already fixes sizing, truncated domains, grouping and invalid keys.
+- **Structured blocks PDF/EPUB parity** (`structured_blocks.py`): export CSS
+  now mirrors the live `style.css` cards — outer tinted/bordered card with
+  padding and radius, uppercase letter-spaced title, larger stat cards/values,
+  compare-head colours and radii, dashed separators on steps, and the timeline
+  line with circular dots and stacked period/description. Verified visually on
+  a rendered PDF page.
+- **Tested**: prompt matrix (`mermaid`, `blocks`, `vega` subsets) leak-free;
+  synthetic duplicate callouts demoted (1 styled + 3 plain quotes, all text
+  preserved); malformed Vega spec with `group`/truncated domain/`resolve`
+  normalised and rendered as grouped bars; PDF structured-block page inspected;
+  all 16 real books / 380 sections re-rendered cleanly; 54/121 prompt_demo golden
+  checks pass.
+
 ## 2026-12-24 15:41 (diagram fixes: malformed fences, Vega sizing, palette colours & format-choice guidance)
 
 - **Mermaid recovery** (`rendering.py`): diagram-type fences such as

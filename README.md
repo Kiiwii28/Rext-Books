@@ -174,9 +174,13 @@ Open <http://127.0.0.1:5000>.
   fence info strings (`` ```pie `` → `` ```mermaid `` with the declaration on the
   first line), missing closing fences before a caption or next block, `style X
   accent` → `class X accent`, and Vega specs get a landscape default size,
-  zero-based bar axes and grouped-bar `xOffset`/`yOffset`. Exported Mermaid and
-  Vega diagrams derive their colours from the selected export palette in both
-  PDF and EPUB.
+  zero-based bar axes and grouped-bar `xOffset`/`yOffset`; invalid keys inside
+  encoding channels are stripped and a stray single-view `resolve` is removed.
+  Only the enabled engines are described in a prompt, with a dynamic rule naming
+  the enabled and disabled formats. Exported Mermaid and Vega diagrams derive
+  their colours from the selected export palette in both PDF and EPUB. Structured
+  blocks in PDF/EPUB now mirror the frontend cards: outer tinted card, uppercase
+  titles, dashed step separators and timeline dots.
 - **Callouts** — an opt-in toggle in Advanced with its own frequency (Low / Medium
   / High), written by the model as Obsidian-style blockquotes (`> [!type] Heading`
   + optional `> body`). The app renders them as rounded tinted cards with Lucide
@@ -189,7 +193,9 @@ Open <http://127.0.0.1:5000>.
   blockquote). Markdown export keeps the raw syntax, so the same callouts render
   with your Obsidian Callout Manager setup. Callout text does not count toward the
   Length word target. The registry lives in `callouts.py` and
-  `prompts.defaults.json`.
+  `prompts.defaults.json`. The renderer also enforces one callout per type: a
+  repeated type is demoted to an ordinary blockquote with its heading and body
+  preserved rather than being styled as a second callout.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
   or add a link. Files are stored under `books/assets/<bookId>/`.
 - **Books are private to your browser** — every book is stamped with an id kept in
