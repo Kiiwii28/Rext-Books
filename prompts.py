@@ -209,6 +209,15 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
     if kinds:
         defaults.append(prompt_store.get(
             _frequency_key("content.defaults.diagram_frequency", diagram_frequency)))
+        if len(kinds) > 1:
+            defaults.append(prompt_store.get("content.defaults.diagram_choose.intro"))
+            if "blocks" in kinds:
+                defaults.append(prompt_store.get("content.defaults.diagram_choose.blocks"))
+            if "mermaid" in kinds:
+                defaults.append(prompt_store.get("content.defaults.diagram_choose.mermaid"))
+            if "vega" in kinds:
+                defaults.append(prompt_store.get("content.defaults.diagram_choose.vega"))
+            defaults.append(prompt_store.get("content.defaults.diagram_choose.rule"))
         if "mermaid" in kinds:
             defaults.append(prompt_store.get("content.defaults.diagram_compact"))
             defaults.append(prompt_store.get("content.defaults.diagram_polish"))

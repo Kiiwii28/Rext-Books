@@ -421,6 +421,84 @@ _BROKEN_IMG_SCRIPT = (
 )
 
 
+def _mix_hex(fg: str, bg: str, alpha: float) -> str:
+    """Opaque blend of two #rrggbb colours (alpha of fg over bg)."""
+    def rgb(h: str) -> tuple[int, int, int]:
+        h = h.lstrip("#")
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    fr, fg_, fb = rgb(fg)
+    br, bg_, bb = rgb(bg)
+    return "#{:02x}{:02x}{:02x}".format(
+        round(alpha * fr + (1 - alpha) * br),
+        round(alpha * fg_ + (1 - alpha) * bg_),
+        round(alpha * fb + (1 - alpha) * bb),
+    )
+
+
+def _diagram_series(p: dict[str, str]) -> list[str]:
+    """Categorical colours derived only from the export palette's roles, so
+    Vega charts match the chosen document theme instead of a generic default
+    palette. Uses accent/heading/muted first, then same-theme tints/shades for
+    charts with more series."""
+    accent = p.get("accent", "#3355DD")
+    heading = p.get("heading", "#111418")
+    muted = p.get("muted", "#6B7280")
+    text = p.get("text", "#1F2430")
+    bg = p.get("bg", "#FFFFFF")
+
+    def dist(a: str, b: str) -> int:
+        ah, bh = a.lstrip("#"), b.lstrip("#")
+        return sum(abs(int(ah[i:i + 2], 16) - int(bh[i:i + 2], 16))
+                   for i in (0, 2, 4))
+
+    roles = [accent, heading, muted]
+    if dist(accent, heading) < 60:
+        roles = [accent, muted, heading]
+    candidates = roles + [
+        _mix_hex(accent, text, 0.32),
+        _mix_hex(heading, text, 0.28),
+        _mix_hex(accent, bg, 0.42),
+        _mix_hex(heading, bg, 0.42),
+        _mix_hex(muted, text, 0.30),
+    ]
+    out: list[str] = []
+    seen: set[str] = set()
+    for colour in candidates:
+        c = colour.upper()
+        if c not in seen:
+            seen.add(c)
+            out.append(c)
+    if len(out) < 6:
+        for alpha in (0.15, 0.25, 0.5, 0.65, 0.78):
+            for base in (accent, heading, muted):
+                c = _mix_hex(base, text, alpha).upper()
+                if c not in seen:
+                    seen.add(c)
+                    out.append(c)
+                if len(out) >= 8:
+                    break
+            if len(out) >= 8:
+                break
+    return out[:8]
+
+
+def _luminance(hex_colour: str) -> float:
+    h = hex_colour.lstrip("#")[:6]
+    if len(h) != 6:
+        return 0.5
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+
+
+def _pick_text(on: str, p: dict[str, str]) -> str:
+    """Whichever of the palette's text/background colours contrasts more with
+    a filled shape (used for Mermaid's multi-colour diagram types)."""
+    text = p.get("text", "#111418")
+    bg = p.get("bg", "#FFFFFF")
+    here = _luminance(on)
+    return text if abs(_luminance(text) - here) >= abs(_luminance(bg) - here) else bg
+
+
 def _semantic_node_css(accent: str, muted: str, warn: str, ink: str) -> str:
     """Mermaid node classes the diagram prompt asks the model to use
     (``class A accent`` / ``muted`` / ``warn``), injected into the SVG so the
@@ -439,26 +517,99 @@ def _semantic_node_css(accent: str, muted: str, warn: str, ink: str) -> str:
     return "\n".join(out)
 
 
+def _mermaid_theme_vars(p: dict[str, str]) -> dict:
+    """Every colour Mermaid's base theme asks for, derived from the palette.
+    The register-based diagrams (flowchart/state/class/ER) already use the
+    handful of primary/line colours; pie, timeline, quadrant, git, journey
+    and XY charts fall back to Mermaid's generic multi-colour defaults unless
+    their own variables are supplied here."""
+    accent = p.get("accent", "#3355DD")
+    heading = p.get("heading", "#111418")
+    muted = p.get("muted", "#6B7280")
+    text = p.get("text", "#1F2430")
+    bg = p.get("bg", "#FFFFFF")
+    series = _diagram_series(p)
+    pastel = [_mix_hex(c, bg, 0.55) for c in series]
+    cyc = lambda items, n: [items[i % len(items)] for i in range(n)]
+
+    tv: dict = {
+        "fontFamily": "Georgia, 'Times New Roman', serif",
+        "fontSize": "13px",
+        "primaryColor": accent + "1f",
+        "primaryTextColor": text,
+        "primaryBorderColor": accent,
+        "lineColor": heading,
+        "secondaryColor": accent + "12",
+        "tertiaryColor": bg,
+        "background": bg,
+        "mainBkg": accent + "1f",
+        "textColor": text,
+        "nodeBorder": accent,
+        "clusterBkg": accent + "0d",
+        "clusterBorder": accent + "55",
+        "titleColor": heading,
+        "edgeLabelBackground": bg,
+        "actorBorder": accent,
+        "actorBkg": accent + "1f",
+        "noteBkgColor": accent + "14",
+        "noteBorderColor": accent + "55",
+    }
+    for i, c in enumerate(cyc(pastel, 12)):
+        tv[f"pie{i + 1}"] = c
+        tv[f"cScale{i}"] = c
+        tv[f"cScaleLabel{i}"] = _pick_text(c, p)
+    tv.update({
+        "pieOpacity": "1", "pieStrokeColor": bg, "pieStrokeWidth": "1px",
+        "pieOuterStrokeWidth": "1px", "pieOuterStrokeColor": muted,
+        "pieTitleTextColor": heading, "pieSectionTextColor": text,
+        "pieLegendTextColor": text,
+    })
+    for i, c in enumerate(cyc(pastel, 4)):
+        tv[f"quadrant{i + 1}Fill"] = c
+        tv[f"quadrant{i + 1}TextFill"] = _pick_text(c, p)
+    tv.update({
+        "quadrantPointFill": accent,
+        "quadrantPointTextFill": _pick_text(accent, p),
+        "quadrantXAxisTextFill": text,
+        "quadrantYAxisTextFill": text,
+        "quadrantInternalBorderStrokeFill": muted,
+        "quadrantExternalBorderStrokeFill": muted,
+        "quadrantTitleFill": heading,
+    })
+    for i, c in enumerate(cyc(pastel, 8)):
+        tv[f"git{i}"] = c
+        tv[f"gitInv{i}"] = _pick_text(c, p)
+        tv[f"gitBranchLabel{i}"] = _pick_text(c, p)
+    tv["xyChart"] = {
+        "backgroundColor": bg,
+        "titleColor": heading,
+        "dataLabelColor": text,
+        "legendTextColor": text,
+        "xAxisTitleColor": muted,
+        "xAxisLabelColor": text,
+        "xAxisTickColor": muted,
+        "xAxisLineColor": muted,
+        "yAxisTitleColor": muted,
+        "yAxisLabelColor": text,
+        "yAxisTickColor": muted,
+        "yAxisLineColor": muted,
+        "plotColorPalette": ",".join(series),
+    }
+    return tv
+
+
 def _mermaid_script(p: dict[str, str]) -> str:
     """Client-side Mermaid render for the print/PDF page, themed to the palette."""
-    node_css = _semantic_node_css(p["accent"], p["muted"], "#C2410C", p["text"])
+    warn = p.get("heading") or p.get("accent") or "#C2410C"
+    node_css = _semantic_node_css(p["accent"], p["muted"], warn, p["text"])
+    theme_js = json.dumps(_mermaid_theme_vars(p), ensure_ascii=False)
     return (
         '<script type="module">\n'
-        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/+esm";\n'
+        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs";\n'
         'mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base",\n'
         '  flowchart: { curve: "basis", useMaxWidth: true, rankSpacing: 34, nodeSpacing: 26, padding: 6 },\n'
         '  sequence: { useMaxWidth: true }, mindmap: { padding: 8 },\n'
-        '  themeVariables: {\n'
-        '    fontFamily: "Georgia, \'Times New Roman\', serif", fontSize: "13px",\n'
-        f'    primaryColor: "{p["accent"]}1f", primaryTextColor: "{p["text"]}",\n'
-        f'    primaryBorderColor: "{p["accent"]}", lineColor: "{p["heading"]}",\n'
-        f'    secondaryColor: "{p["accent"]}12", tertiaryColor: "{p["bg"]}",\n'
-        f'    background: "{p["bg"]}", mainBkg: "{p["accent"]}1f", textColor: "{p["text"]}",\n'
-        f'    nodeBorder: "{p["accent"]}", clusterBkg: "{p["accent"]}0d",\n'
-        f'    clusterBorder: "{p["accent"]}55", titleColor: "{p["heading"]}",\n'
-        f'    edgeLabelBackground: "{p["bg"]}", actorBorder: "{p["accent"]}",\n'
-        f'    actorBkg: "{p["accent"]}1f", noteBkgColor: "{p["accent"]}14",\n'
-        f'    noteBorderColor: "{p["accent"]}55" }}\n'
+        f'  themeVariables: {theme_js}\n'
         '});\n'
         f'const nodeCss = {json.dumps(node_css)};\n'
         'const blocks = [...document.querySelectorAll("pre.mermaid")];\n'
@@ -483,14 +634,14 @@ def _vega_script(p: dict[str, str]) -> str:
     vega-embed inserts its SVG into the <pre>; we then move just the <svg> out
     (dropping vega-embed's wrapper divs) so the dumped DOM is simple, valid
     markup for EPUB, and self-size a viewBox for the PDF/EPUB CSS."""
+    series = json.dumps(_diagram_series(p))
     config_js = (
         '{ background: "transparent",'
         f' title: {{ color: "{p["heading"]}", fontSize: 13 }},'
         f' axis: {{ labelColor: "{p["text"]}", titleColor: "{p["muted"]}",'
         f' gridColor: "{p["muted"]}55", domainColor: "{p["muted"]}" }},'
         f' legend: {{ labelColor: "{p["text"]}", titleColor: "{p["muted"]}" }},'
-        f' range: {{ category: ["{p["accent"]}", "#C2410C", "{p["heading"]}",'
-        f' "#0D9488", "{p["muted"]}", "#7C3AED"] }},'
+        f' range: {{ category: {series} }},'
         f' mark: {{ color: "{p["accent"]}" }} }}'
     )
     return (

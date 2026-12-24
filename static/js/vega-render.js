@@ -20,15 +20,18 @@ function vegaConfig() {
   const s = getComputedStyle(document.documentElement);
   const g = (name, fallback) => (s.getPropertyValue(name).trim() || fallback);
   const accent = g("--accent", "#1f817c");
+  const accent2 = g("--accent-2", accent);
   const ink = g("--ink", "#2b2a28");
   const soft = g("--ink-soft", "#6b6a66");
   const faint = g("--ink-faint", "#6b6a66");
+  const ok = g("--ok", "#2a8a56");
+  const err = g("--err", "#c0492f");
   return {
     background: "transparent",
     title: { color: ink, fontSize: 13 },
     axis: { labelColor: soft, titleColor: faint, gridColor: "rgba(120,120,120,.22)", domainColor: faint },
     legend: { labelColor: soft, titleColor: faint },
-    range: { category: [accent, "#c2410c", ink, "#0d9488", faint, "#7c3aed"] },
+    range: { category: [accent, err, ok, soft, accent2, faint] },
     mark: { color: accent },
   };
 }

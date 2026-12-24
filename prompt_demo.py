@@ -94,6 +94,16 @@ def _spec(key: str) -> dict | None:
     if key in ("content.rules.diagram.vega", "content.defaults.diagram_vega"):
         return _content(diagram_kinds=["vega"])
 
+    # Format-selection guidance only appears when multiple kinds are enabled.
+    if key in ("content.defaults.diagram_choose.intro", "content.defaults.diagram_choose.rule"):
+        return _content(diagram_kinds=["mermaid", "blocks", "vega"])
+    if key == "content.defaults.diagram_choose.blocks":
+        return _content(diagram_kinds=["mermaid", "blocks"])
+    if key == "content.defaults.diagram_choose.mermaid":
+        return _content(diagram_kinds=["mermaid", "vega"])
+    if key == "content.defaults.diagram_choose.vega":
+        return _content(diagram_kinds=["mermaid", "vega"])
+
     # Frequency variants only appear in the prompt when that setting is chosen.
     for level in ("low", "medium", "high"):
         if key == f"content.defaults.diagram_frequency.{level}":

@@ -158,13 +158,25 @@ Open <http://127.0.0.1:5000>.
   High) and three engine checkboxes: **Mermaid** (flow / hierarchy / sequence
   diagrams), **Structured blocks** (server-rendered `stats`, `compare`, `steps`
   and `timeline` cards — no JavaScript needed), and **Vega-Lite charts** (`vega`
-  JSON fences rendered to SVG in the app and PDF, rasterized in EPUB). Every
-  diagram/chart/structured block can carry one italic caption line
-  (`*Figure: …*`), which the app folds into a numbered figure caption; clicking a
-  rendered diagram/chart in the preview opens a zoom lightbox. Mermaid is loaded
-  from a CDN (offline it shows the source) and is prompted to stay compact (≤~10
-  nodes) with labelled arrows and optional `accent` / `muted` / `warn` node
-  classes; figures are height-capped so a tall one can't overflow a PDF page.
+  JSON fences rendered to SVG in the app and PDF, rasterized in EPUB). When more
+  than one engine is enabled, the prompt includes explicit selection guidance:
+  structured blocks for headline numbers/comparisons/procedures, Mermaid for
+  connected or relational diagrams, and Vega-Lite for quantitative charts with
+  axes — preferring the simplest format that fits. Every diagram/chart/structured
+  block can carry one italic caption line (`*Figure: …*`), which the app folds
+  into a numbered figure caption; clicking a rendered diagram/chart in the preview
+  opens a zoom lightbox. Mermaid loads from the CDN's package ESM entry (not
+  jsDelivr's `+esm` bundle, whose lazily loaded diagram chunks ignored the
+  configured theme), is themed from the current palette, and is prompted to stay
+  compact (≤~10 nodes) with labelled arrows and optional `accent` / `muted` /
+  `warn` node classes; figures are height-capped so a tall one can't overflow a
+  PDF page. The renderer normalizes common small-model mistakes: diagram-type
+  fence info strings (`` ```pie `` → `` ```mermaid `` with the declaration on the
+  first line), missing closing fences before a caption or next block, `style X
+  accent` → `class X accent`, and Vega specs get a landscape default size,
+  zero-based bar axes and grouped-bar `xOffset`/`yOffset`. Exported Mermaid and
+  Vega diagrams derive their colours from the selected export palette in both
+  PDF and EPUB.
 - **Callouts** — an opt-in toggle in Advanced with its own frequency (Low / Medium
   / High), written by the model as Obsidian-style blockquotes (`> [!type] Heading`
   + optional `> body`). The app renders them as rounded tinted cards with Lucide

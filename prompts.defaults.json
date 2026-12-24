@@ -198,14 +198,14 @@
       "label": "Diagram rule — disabled",
       "help": "",
       "tier": "safe",
-      "text": "The user does not want any diagrams in this response ? do not emit a Mermaid code block, a vega chart, a structured block (stats/compare/steps/timeline), or any other diagram, full stop."
+      "text": "The user does not want any diagrams in this response — do not emit a Mermaid code block, a vega chart, a structured block (stats/compare/steps/timeline), or any other diagram, full stop."
     },
     "content.rules.diagram.on": {
       "group": "Content",
       "label": "Diagram rule — enabled",
       "help": "Must keep the 'mermaid' fence info string and the no-ASCII-art wording. The type-choice sentence keeps the model off the default left-to-right flowchart.",
       "tier": "careful",
-      "text": "Every Mermaid diagram must be a valid Mermaid fenced code block (info string 'mermaid'), with short plain-word labels inside it ? no LaTeX, no HTML. Pick the diagram type that best fits the material rather than defaulting to a left-to-right flowchart every time (see the diagram-type guidance in the defaults below). Never draw a diagram as text: no ASCII art, no box-drawing characters (? ? ? ? ? ? ? ? ?), and never put a figure in a ```text or ```plaintext block ? those fences are for literal text output only, never for a diagram."
+      "text": "Every Mermaid diagram must be a valid Mermaid fenced code block whose info string is exactly `mermaid` — never put the diagram type in the fence info string (a fence opened with `pie` or `flowchart` is wrong; the type declaration goes on the first line inside the fence). With short plain-word labels inside it — no LaTeX, no HTML. Pick the diagram type that best fits the material rather than defaulting to a left-to-right flowchart every time (see the diagram-type guidance in the defaults below). Never draw a diagram as text: no ASCII art, no box-drawing characters, and never put a figure in a ```text or ```plaintext block — those fences are for literal text output only, never for a diagram. Always close every diagram fence with its own ``` line before the caption or any prose."
     },
     "content.rules.image.none": {
       "group": "Content",
@@ -275,42 +275,42 @@
       "label": "Diagram frequency — Low",
       "help": "",
       "tier": "safe",
-      "text": "Only include a diagram if it's genuinely essential ? most subsections should have none at all. At most one."
+      "text": "Only include a diagram, structured block or chart if it's genuinely essential — most subsections should have none at all. At most one."
     },
     "content.defaults.diagram_frequency.medium": {
       "group": "Content",
       "label": "Diagram frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "Include about one diagram (in whichever enabled format best fits) where a process, hierarchy, flow, sequence, timeline or set of numbers genuinely clarifies things. If the user asks for more diagrams, comply ? up to about six."
+      "text": "Include about one diagram, structured block or chart (in whichever enabled format best fits) where a relationship, process, comparison, trend or set of numbers genuinely clarifies things. If the user asks for more diagrams, comply — up to about six."
     },
     "content.defaults.diagram_frequency.high": {
       "group": "Content",
       "label": "Diagram frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "Look for good opportunities to add diagrams ? aim for two to four where they'd genuinely help, using different enabled formats where each fits, up to about eight."
+      "text": "Look for good opportunities to add diagrams, structured blocks or charts — aim for two to four where they'd genuinely help, using different enabled formats where each fits, up to about eight."
     },
     "content.defaults.diagram_compact": {
       "group": "Content",
       "label": "Diagram type, syntax convention & size",
       "help": "Written as a format convention with worked examples rather than a list of bans — a small model copies an example shape far more reliably than it obeys a prohibition. The type menu is kept conservative for the Mermaid version the app loads (now 12.4.1); the excluded names are deliberately left out.",
       "tier": "safe",
-      "text": "Every diagram has the same format: a fenced block whose info string is exactly mermaid, then one type declaration line, then one indented statement per line, then the closing fence. Copy the shape of these two exactly:\n\n```mermaid\nflowchart TD\n    A[Raw data] --> B[Clean data]\n    B --> C{Missing values?}\n    C -->|Yes| D[Impute]\n    C -->|No| E[Model]\n```\n\n```mermaid\nmindmap\n  root((Market entry))\n    Customers\n      Segments\n      Willingness to pay\n    Rivals\n      Incumbents\n      Price levels\n```\n\nEvery other type keeps that same convention — declaration first, indented statements after: sequenceDiagram (Client->>Server: Request quote, then Server-->>Client: Quote); stateDiagram-v2 ([*] --> Draft, then Draft --> Review: Submitted); classDiagram (class Order { +total : Money }); erDiagram (CUSTOMER ||--o{ ORDER : places); timeline (title Asset classes, then 1990 : Index funds); gantt (title Launch, then section Build, then Design : a1, 2024-01-01, 20d); journey (title Buying a bike, then section Browse, then Find model: 5: Me); pie (title Revenue mix, then \"Services\" : 55); quadrantChart (title Impact and effort, then x-axis Low --> High, then Website: [0.2, 0.9]); xychart-beta (x-axis [Q1, Q2, Q3], then y-axis 0 --> 100, then bar [10, 40]); sankey-beta (Budget,Marketing,30); block-beta (blocks, then one block name per line); requirementDiagram (requirement r1 { id: 1 }); gitGraph (commit, then branch feature, then commit, then checkout main, then merge feature); C4Context (Person(user, \"Customer\"), then System(app, \"Store\")).\n\nThe rules every type shares: labels are plain words only — no LaTeX, no HTML, no parenthesis-and-symbol soup inside a label, and chart axis values are plain numbers or words (write 40, never 40% or a currency symbol); each statement gets its own line; the only arrows are --> in flowchart, graph, state and class diagrams and ->> or -->> in sequence diagrams; keep to at most ~10-12 items so it fits a page, splitting a bigger process into two diagrams rather than one tall one; and vary the type across subsections instead of repeating one. If the material fits none of the listed types, flowchart TD, timeline or pie accept arbitrary labels most forgivingly. These types do not exist in this app's Mermaid version and render as an error box, so they are never an option: packet-beta, kanban, architecture-beta, radar-beta, treemap-beta, zenuml."
+      "text": "Every diagram has the same format: a fenced block whose info string is exactly mermaid, then one type declaration line on the very first line inside the fence, then one statement per line, then the closing fence. NEVER put the diagram type in the fence info string — a fence opened with ```pie or ```flowchart is wrong; it must always be ```mermaid, with pie / flowchart TD / ... on the first line inside. Always close the fence with its own ``` line before the caption or any prose — an unclosed fence swallows everything that follows. Copy the shape of these three exactly:\n\n```mermaid\nflowchart TD\n    A[Raw data] --> B[Clean data]\n    B --> C{Missing values?}\n    C -->|Yes| D[Impute]\n    C -->|No| E[Model]\n```\n\n```mermaid\nmindmap\n  root((Market entry))\n    Customers\n      Segments\n      Willingness to pay\n    Rivals\n      Incumbents\n      Price levels\n```\n\n```mermaid\npie\ntitle Market share\n    \"Product A\" : 60\n    \"Product B\" : 40\n```\n\nEvery other type keeps that same convention — declaration first, indented statements after: sequenceDiagram (Client->>Server: Request quote, then Server-->>Client: Quote); stateDiagram-v2 ([*] --> Draft, then Draft --> Review: Submitted); classDiagram (class Order { +total : Money }); erDiagram (CUSTOMER ||--o{ ORDER : places); timeline (title Asset classes, then 1990 : Index funds); gantt (title Launch, then section Build, then Design : a1, 2024-01-01, 20d); journey (title Buying a bike, then section Browse, then Find model: 5: Me); pie (title Revenue mix, then \"Services\" : 55); quadrantChart (title Impact and effort, then x-axis Low --> High, then Website: [0.2, 0.9]); xychart-beta (x-axis [Q1, Q2, Q3], then y-axis 0 --> 100, then bar [10, 40]); sankey-beta (Budget,Marketing,30); block-beta (blocks, then one block name per line); requirementDiagram (requirement r1 { id: 1 }); gitGraph (commit, then branch feature, then commit, then checkout main, then merge feature); C4Context (Person(user, \"Customer\"), then System(app, \"Store\")).\n\nThe rules every type shares: labels are plain words only — no LaTeX, no HTML, no parenthesis-and-symbol soup inside a label, and chart axis values are plain numbers or words (write 40, never 40% or a currency symbol); each statement gets its own line; the only arrows are --> in flowchart, graph, state and class diagrams and ->> or -->> in sequence diagrams; keep to at most ~10-12 items so it fits a page, splitting a bigger process into two diagrams rather than one tall one; and vary the type across subsections instead of repeating one. If the material fits none of the listed types, flowchart TD, timeline or pie accept arbitrary labels most forgivingly. These types do not exist in this app's Mermaid version and render as an error box, so they are never an option: packet-beta, kanban, architecture-beta, radar-beta, treemap-beta, zenuml."
     },
     "content.rules.diagram.blocks": {
       "group": "Content",
-      "label": "Structured-block rule ? enabled",
+      "label": "Structured-block rule — enabled",
       "help": "Used when the Structured blocks diagram kind is enabled. The app parses the four fence info strings (stats/compare/steps/timeline).",
       "tier": "careful",
-      "text": "A structured block must be a fenced code block whose info string is exactly one of: stats, compare, steps, timeline ? using the exact line format shown in the structured-block guide below. Never put Markdown, LaTeX or HTML inside a structured block; its lines are plain text fields. If a block does not parse cleanly the app shows it as ordinary code, so copy the example shapes carefully."
+      "text": "A structured block must be a fenced code block whose info string is exactly one of: stats, compare, steps, timeline — using the exact line format shown in the structured-block guide below. Never put Markdown, LaTeX or HTML inside a structured block; its lines are plain text fields. If a block does not parse cleanly the app shows it as ordinary code, so copy the example shapes carefully."
     },
     "content.rules.diagram.vega": {
       "group": "Content",
-      "label": "Vega-Lite chart rule ? enabled",
+      "label": "Vega-Lite chart rule — enabled",
       "help": "Used when the Vega-Lite charts diagram kind is enabled. The app parses the vega fence as strict JSON.",
       "tier": "careful",
-      "text": "A chart must be a fenced code block whose info string is exactly vega, containing ONE valid JSON object in Vega-Lite v6 format (double-quoted keys and strings, no comments, no trailing commas). All data must be inline in \"data\": {\"values\": [...]} ? never use a URL, external file or remote dataset. If a chart does not parse as valid JSON the app shows it as plain code."
+      "text": "A chart must be a fenced code block whose info string is exactly vega, containing ONE valid JSON object in Vega-Lite v6 format (double-quoted keys and strings, no comments, no trailing commas). All data must be inline in \"data\": {\"values\": [...]} — never use a URL, external file or remote dataset. Set a landscape \"width\" (about 500) and \"height\" (about 280). Bar value axes start at zero and grouped series need \"xOffset\"/\"yOffset\". If a chart does not parse as valid JSON the app shows it as plain code."
     },
     "content.defaults.diagram_blocks": {
       "group": "Content",
@@ -321,24 +321,59 @@
     },
     "content.defaults.diagram_vega": {
       "group": "Content",
-      "label": "Vega-Lite charts ? format guide",
+      "label": "Vega-Lite charts — format guide",
       "help": "Example spec and rules for the vega fence. rendering.py rejects invalid JSON or any url/href key, leaving the source visible as code.",
       "tier": "careful",
-      "text": "Vega-Lite charts ? a fenced block whose info string is exactly vega, containing one JSON object. Use inline data only (never a URL) and keep it small: at most 12 rows and about 5 fields. Choose mark \"bar\", \"line\", \"area\", \"point\" (scatter), or \"arc\" (pie/donut); give the chart a short \"title\" and label the axes with short titles and units. Copy this shape exactly:\n\n```vega\n{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\",\n  \"title\": \"Global EV sales by year\",\n  \"data\": { \"values\": [\n    { \"year\": 2020, \"sales\": 3.0 },\n    { \"year\": 2021, \"sales\": 6.6 },\n    { \"year\": 2022, \"sales\": 10.5 }\n  ]},\n  \"mark\": \"bar\",\n  \"encoding\": {\n    \"x\": { \"field\": \"year\", \"type\": \"ordinal\", \"title\": \"Year\" },\n    \"y\": { \"field\": \"sales\", \"type\": \"quantitative\", \"title\": \"Sales (millions)\" }\n  }\n}\n```\n\nFor a line chart use \"mark\": \"line\"; for a pie use \"mark\": \"arc\" with \"theta\": {\"field\": \"...\", \"type\": \"quantitative\"}. For categories add \"color\": {\"field\": \"...\", \"type\": \"nominal\"}. Strict JSON only ? no comments, no trailing commas, no single quotes, and no \"url\"/\"href\" fields anywhere."
+      "text": "Vega-Lite charts — a fenced block whose info string is exactly vega, containing one JSON object. Use inline data only (never a URL) and keep it small: at most 12 rows and about 5 fields. Choose mark \"bar\", \"line\", \"area\", \"point\" (scatter), or \"arc\" (pie/donut); give the chart a short \"title\", set \"width\": 500 and \"height\": 280 for a landscape chart, and label the axes with short titles and units. Copy this shape exactly:\n\n```vega\n{\n  \"$schema\": \"https://vega.github.io/schema/vega-lite/v6.json\",\n  \"title\": \"Global EV sales by year\",\n  \"width\": 500,\n  \"height\": 280,\n  \"data\": { \"values\": [\n    { \"year\": 2020, \"sales\": 3.0 },\n    { \"year\": 2021, \"sales\": 6.6 },\n    { \"year\": 2022, \"sales\": 10.5 }\n  ]},\n  \"mark\": \"bar\",\n  \"encoding\": {\n    \"x\": { \"field\": \"year\", \"type\": \"ordinal\", \"title\": \"Year\" },\n    \"y\": { \"field\": \"sales\", \"type\": \"quantitative\", \"title\": \"Sales (millions)\" }\n  }\n}\n```\n\nFor a line chart use \"mark\": \"line\"; for a pie use \"mark\": \"arc\" with \"theta\": {\"field\": \"...\", \"type\": \"quantitative\"}. For categories add \"color\": {\"field\": \"...\", \"type\": \"nominal\"}; for two series compared side by side within each category, add \"xOffset\": {\"field\": \"<series>\", \"type\": \"nominal\"} next to \"x\" and \"color\" (for horizontal bars use \"yOffset\") — without the offset Vega-Lite stacks the bars. Bar and area value axes must start at zero: do not set a truncated \"scale\": {\"domain\": ...} on the quantitative axis (omit domain; for a zoomed range use a point or line chart instead). Never hardcode colour values or colour schemes — the app themes the chart from the current palette; use \"color\" only to map a field. Strict JSON only — no comments, no trailing commas, no single quotes, and no \"url\"/\"href\" fields anywhere. Always close the fence with its own ``` line immediately after the JSON object, before the caption."
+    },
+    "content.defaults.diagram_choose.intro": {
+      "group": "Content",
+      "label": "Diagram format — how to choose",
+      "help": "",
+      "tier": "safe",
+      "text": "Choosing the diagram format — pick the enabled format that best matches what you are showing; do not default to one format out of habit:"
+    },
+    "content.defaults.diagram_choose.blocks": {
+      "group": "Content",
+      "label": "Diagram format — when to use structured blocks",
+      "help": "",
+      "tier": "safe",
+      "text": "- Structured blocks (stats / compare / steps / timeline): a small set of 2-4 headline numbers, a two-sided comparison, a short ordered procedure, or a short dated sequence — use these when cards or lists are clearer than a graph."
+    },
+    "content.defaults.diagram_choose.mermaid": {
+      "group": "Content",
+      "label": "Diagram format — when to use Mermaid",
+      "help": "",
+      "tier": "safe",
+      "text": "- Mermaid: relationships and structure — processes and flows with branches, hierarchies and mind maps, sequences of interactions, state transitions, class/ER models, or other connected diagrams where boxes and connections are the point."
+    },
+    "content.defaults.diagram_choose.vega": {
+      "group": "Content",
+      "label": "Diagram format — when to use Vega-Lite",
+      "help": "",
+      "tier": "safe",
+      "text": "- Vega-Lite charts: quantitative data — exact values, comparisons across categories, trends over time, distributions or correlations (bar, line, area, scatter, pie/donut) where axes and numbers are the point."
+    },
+    "content.defaults.diagram_choose.rule": {
+      "group": "Content",
+      "label": "Diagram format — preference order",
+      "help": "",
+      "tier": "safe",
+      "text": "If more than one format could work, prefer the simplest that communicates the idea clearly: a structured block when its exact shape fits, Mermaid for a connected or relational diagram, and Vega-Lite when actual numeric values and axes are the point. Never use Mermaid for a plain data chart, or Vega-Lite for a flowchart or concept map."
     },
     "content.defaults.diagram_polish": {
       "group": "Content",
-      "label": "Mermaid ? arrows & semantic classes",
+      "label": "Mermaid — arrows & semantic classes",
       "help": "Extra style guidance for Mermaid diagrams: labelled edges and the app's three built-in semantic node classes (accent / muted / warn), styled by themeCSS in mermaid-render.js and export.py.",
       "tier": "safe",
-      "text": "Label every edge that expresses a non-obvious relationship with a short verb phrase, using Mermaid's |label| form (A -->|triggers| B), not a bare arrow; in sequence diagrams label each message (Client->>Server: Request quote). To emphasise a few important nodes, give them one of the app's built-in semantic classes with a class statement ? class A accent; class B muted; class C warn ? instead of writing colour codes (never write classDef with hex colours). Use at most three classes in a diagram."
+      "text": "Label every edge that expresses a non-obvious relationship with a short verb phrase, using Mermaid's |label| form (A -->|triggers| B), not a bare arrow; in sequence diagrams label each message (Client->>Server: Request quote). To emphasise a few important nodes, tag them with the app's built-in semantic classes using Mermaid's class statement on its own line — exactly class A accent, class B muted or class C warn (the keyword is class, never style; never write classDef or colour codes). Use at most four tagged nodes in a diagram."
     },
     "content.defaults.figure_caption": {
       "group": "Content",
       "label": "Figure captions",
       "help": "Added whenever any diagram kind is enabled. rendering.py folds a following *Figure: ...* line into the preceding figure as a numbered <figcaption>.",
       "tier": "careful",
-      "text": "Immediately after every Mermaid diagram, Vega-Lite chart or structured block, add exactly one italic caption line in the form *Figure: short caption* naming what the figure shows. Do not write a figure number yourself and do not leave the caption out ? the app numbers and styles it."
+      "text": "Immediately after the closing ``` fence of every Mermaid diagram, Vega-Lite chart or structured block, add exactly one italic caption line in the form *Figure: short caption* naming what the figure shows. Do not write a figure number yourself and do not leave the caption out — the app numbers and styles it."
     },
     "content.rules.callouts.off": {
       "group": "Content",

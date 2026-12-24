@@ -9,6 +9,56 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 15:41 (diagram fixes: malformed fences, Vega sizing, palette colours & format-choice guidance)
+
+- **Mermaid recovery** (`rendering.py`): diagram-type fences such as
+  ` ```pie ` / ` ```flowchart ` (with the declaration missing from the line
+  inside) are relabelled back to a real ` ```mermaid ` block, with the
+  declaration prepended. `_repair_unclosed_fences` closes a Mermaid/Vega/
+  structured fence left open before a caption, heading or the next app fence,
+  so trailing prose and following diagrams no longer get swallowed into one
+  broken block; generic/unlabelled code blocks are left alone (that caught a
+  real pseudocode book full of `# comments`). `_repair_mermaid_source` also
+  turns `style X accent|muted|warn` into the intended `class X …` statement and
+  collapses a duplicated-node stitch glitch like `E- E[Label]` → `E[Label]`.
+- **Vega sizing & bars** (`rendering.py`): valid ` ```vega ` specs now get a
+  landscape 520×280 default when none is given (Vega-Lite's nominal band step
+  made 2-category charts a 40px sliver), a truncated bar value-axis domain is
+  dropped and `zero: false` reset so bars start at 0, and a bar chart with a
+  nominal colour field gains the missing `xOffset`/`yOffset` so series group
+  side by side instead of stacking.
+- **Palette-themed diagrams** (`export.py`, `static/js/mermaid-render.js`,
+  `static/js/vega-render.js`): Vega category colours and mark now come from the
+  export palette (`_diagram_series` derives accent/heading/muted + tints); the
+  live chart config reads the app's CSS palette variables. Mermaid gets a full
+  palette-derived theme for `pie1..12`, `cScale0..11`, quadrant fills,
+  git/branch colours and nested `xyChart` (pastel fills from the palette series
+  mixed with the page background so text stays readable); semantic `warn` uses
+  the palette's heading/accent rather than a hardcoded orange. Both Mermaid
+  scripts were switched from jsDelivr's `+esm` bundle to
+  `mermaid@12.4.1/dist/mermaid.esm.min.mjs`: `+esm` duplicates the config module
+  inside each lazily-loaded diagram chunk, so `pie`/`quadrantChart`/
+  `xychart-beta` read a stale default config and ignored `themeVariables`
+  entirely (verified in headless Chrome; direct ESM fixed all of them).
+- **Engine-choice prompts + testability** (`prompts.defaults.json`, `prompts.py`,
+  `prompt_demo.py`): added five `content.defaults.diagram_choose.*` blocks
+  (intro, structured-block guide, Mermaid guide, Vega-Lite guide, preference
+  rule) assembled only when more than one diagram kind is enabled; rewrote the
+  Mermaid/Vega/frequency guides to teach exact `mermaid`/`vega` fences, closing
+  fences, `class` (never `style`), landscape chart size/zero axes/offsets, and
+  added `_spec` cases so all five are testable (54 of 120 blocks now).
+- **Tested**: reproduced both production failures in headless Chrome; verified
+  the pie/quadrant/xychart/git/timeline/flow and Vega outputs in a romantic
+  palette PDF + EPUB (palette pastel slices, bars, legend, readable text);
+  live probes for `mermaid-render.js` and `vega-render.js` confirm app-palette
+  fills. Two Gemini (`gemini-3.5-flash-lite`) all-three-enabled generations:
+  the first hit an early-stop continuation and returned a missing closing fence
+  + `style … accent` + `E- E[` — all repaired and rendering as 7 figures with
+  7 captions; the updated prompt run produced 9 valid figures across all three
+  formats, correctly used `class D warn`, needed no fence repair, and rendered
+  cleanly (0 Mermaid/Vega errors). Regression-rendered every section of all
+  16 real books (380 sections): zero changes by the fence repair.
+
 ## 2026-12-24 (callouts implemented from Callout Notes guide)
 
 - **Registry** (`callouts.py`): replaced the provisional 12 generic types with

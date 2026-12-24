@@ -58,6 +58,45 @@ _MAYBE_MERMAID_FENCE = re.compile(
     re.DOTALL,
 )
 
+# The model sometimes puts the diagram type in the fence info string instead
+# of using ```mermaid with the type on the first line inside — e.g. a fence
+# opened with ```pie followed by "title ...". Map those fence languages back
+# to their Mermaid declaration (case-insensitively, because Python-Markdown
+# preserves the info string's case in the class attribute).
+_MERMAID_KIND_DECL = {
+    "pie": "pie",
+    "mindmap": "mindmap",
+    "timeline": "timeline",
+    "journey": "journey",
+    "gantt": "gantt",
+    "gitgraph": "gitGraph",
+    "sequencediagram": "sequenceDiagram",
+    "classdiagram": "classDiagram",
+    "classdiagram-v2": "classDiagram-v2",
+    "statediagram": "stateDiagram",
+    "statediagram-v2": "stateDiagram-v2",
+    "erdiagram": "erDiagram",
+    "quadrantchart": "quadrantChart",
+    "requirementdiagram": "requirementDiagram",
+    "sankey-beta": "sankey-beta",
+    "xychart-beta": "xychart-beta",
+    "block-beta": "block-beta",
+    "packet-beta": "packet-beta",
+    "architecture-beta": "architecture-beta",
+    "kanban": "kanban",
+    "radar-beta": "radar-beta",
+    "treemap-beta": "treemap-beta",
+    "c4context": "C4Context",
+    "c4container": "C4Container",
+    "c4component": "C4Component",
+    "c4dynamic": "C4Dynamic",
+    "c4deployment": "C4Deployment",
+}
+_MERMAID_KIND_FENCE = re.compile(
+    r'<pre><code class="language-(?P<lang>[A-Za-z0-9_-]+)">(.*?)</code></pre>',
+    re.DOTALL,
+)
+
 # Mermaid has no server-side parser here (the client renders it), so a model
 # that invents an arrow token produces a diagram that cannot render at all —
 # the reader gets the "⚠ diagram could not be rendered" box instead. A generated
@@ -100,6 +139,18 @@ def _repair_mermaid_source(src: str) -> str:
     if head.startswith(("flowchart", "graph", "statediagram", "classdiagram")):
         out = []
         for line in src.splitlines():
+            # The prompt's built-in semantic classes are applied with
+            # Mermaid's `class X name` statement. Small models sometimes
+            # write `style X accent` instead (copying Mermaid's CSS `style`
+            # statement) — that is not valid CSS and loses the tag, so turn
+            # that narrow form into the class statement it meant.
+            style_m = _MERMAID_SEMANTIC_STYLE.match(line)
+            if style_m:
+                line = f"{style_m.group(1)}class {style_m.group(2)} {style_m.group(3)}"
+            # Duplicated node-id glitch like `C --> E- E[Label]` — collapse
+            # the repeated id into the intended node reference.
+            if "-->" in line:
+                line = _MERMAID_DUP_NODE.sub(r"\1", line)
             # Only rewrite a line with no quoted text: a label like ["a -> b"]
             # is literal and must be left alone.
             if "->" in line and '"' not in line and "'" not in line:
@@ -107,6 +158,82 @@ def _repair_mermaid_source(src: str) -> str:
             out.append(line)
         return "\n".join(out)
     return src
+
+
+_MERMAID_SEMANTIC_STYLE = re.compile(
+    r'^(\s*)style\s+([A-Za-z_][\w-]*)\s+(accent|muted|warn)\s*$', re.IGNORECASE)
+_MERMAID_DUP_NODE = re.compile(r"\b([A-Za-z_][\w]*)\s*-\s+\1(?=\s*[\[\(\{\"'])")
+
+# Models occasionally forget the closing ``` on a diagram/structured fence.
+# Python-Markdown then treats the next opening fence as part of the previous
+# code block, swallowing every following diagram and caption into one giant
+# broken block. Recognising a block-type fence while one is already open lets
+# us close the open fence first and recover the rest of the section. Only
+# app-generated block types are recoverable this way, and only inside another
+# app block or a text-ish/unlabelled fence, so a normal ```python example
+# containing embedded markdown is left alone.
+_FENCE_LINE = re.compile(r'^[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>[^`\n]*?)[ \t]*$')
+_FENCE_BOUNDARY = re.compile(r'^\s*(?:[*_]{1,2}\s*Figure\s*:|#{1,6}\s+\S)', re.IGNORECASE)
+_APP_FENCE_INFOS = {
+    "mermaid", "vega", "vega-lite", "stats", "compare", "steps", "timeline",
+    "image-search",
+}
+_TEXTISH_FENCE_INFOS = {"", "text", "txt", "plaintext", "plain", "mmd"}
+
+
+def _repair_unclosed_fences(text: str) -> str:
+    if not text or ("```" not in text and "~~~" not in text):
+        return text
+    out: list[str] = []
+    open_fence: str | None = None
+    open_is_app = False
+    open_is_recoverable = False
+    for line in text.splitlines():
+        # A caption or heading inside a Mermaid/Vega/structured fence is
+        # prose that followed a forgotten closing fence; end the block there
+        # so it isn't swallowed by the diagram/block parser. Never apply this
+        # to an unlabelled/text code block: `# comment` lines are normal code.
+        if open_fence is not None and open_is_app and _FENCE_BOUNDARY.match(line):
+            out.append(open_fence)
+            out.append("")
+            out.append(line)
+            open_fence = None
+            open_is_app = False
+            open_is_recoverable = False
+            continue
+        m = _FENCE_LINE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        fence, info = m.group("fence"), m.group("info").strip()
+        info_head = info.split(None, 1)[0].lower() if info else ""
+        if open_fence is None:
+            out.append(line)
+            open_fence = fence
+            open_is_app = info_head in _APP_FENCE_INFOS
+            open_is_recoverable = open_is_app or info_head in _TEXTISH_FENCE_INFOS
+            continue
+        if not info and len(fence) >= len(open_fence) and fence[0] == open_fence[0]:
+            out.append(line)
+            open_fence, open_is_app, open_is_recoverable = None, False, False
+            continue
+        # A fence line with an info string is never a CommonMark closer. If
+        # the open fence is an app block (or text-ish), treat this as the next
+        # block's opener and close the unclosed one just above it.
+        if info_head in _APP_FENCE_INFOS and open_is_recoverable:
+            out.append(open_fence)
+            out.append("")
+            out.append(line)
+            open_fence = fence
+            open_is_app = True
+            open_is_recoverable = True
+            continue
+        out.append(line)
+    if open_fence is not None and open_is_recoverable:
+        if out and out[-1].strip():
+            out.append("")
+        out.append(open_fence)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
 def _repair_mermaid_blocks(html: str) -> str:
@@ -261,9 +388,49 @@ def _fix_image(tag: str) -> str:
     return tag
 
 
+def _relabel_diagram_type_fences(html: str) -> str:
+    """Recover a Mermaid diagram from a fence whose info string is the diagram
+    type itself (`` ```pie ``, `` ```sequenceDiagram ``, …) instead of
+    `` ```mermaid ``. The declaration is prepended inside the fence when the
+    body does not already start with a Mermaid keyword; ordinary code fences
+    are left untouched."""
+    def repl(m: re.Match) -> str:
+        lang = m.group("lang")
+        key = lang.lower()
+        if key == "mermaid":
+            return m.group(0)          # already handled by _MERMAID
+        body = _html.unescape(m.group(2))
+
+        if key in ("flowchart", "graph"):
+            stripped = body.lstrip()
+            if _MERMAID_START.match(stripped):
+                src = body
+            else:
+                direction = re.match(r"(?i)^(TD|TB|BT|LR|RL)\b", stripped)
+                if direction:
+                    src = (f"{key} {direction.group(1)}\n"
+                           + stripped[direction.end():].lstrip("\n"))
+                else:
+                    src = f"{key} TD\n{body}"
+        else:
+            declaration = _MERMAID_KIND_DECL.get(key)
+            if not declaration:
+                return m.group(0)
+            src = body if _MERMAID_START.match(body.lstrip()) \
+                else f"{declaration}\n{body}"
+
+        return ('<figure class="mermaid-figure"><pre class="mermaid">'
+                + _html.escape(src, quote=False) + '</pre></figure>')
+
+    return _MERMAID_KIND_FENCE.sub(repl, html)
+
+
 def _relabel_diagram_fences(html: str) -> str:
-    """Turn a text/plain/unlabelled code fence whose body is a Mermaid diagram
-    into a real mermaid figure. Everything else is left untouched."""
+    """Turn a text/plain/unlabelled code fence whose body is a Mermaid diagram,
+    or a fence named after a Mermaid diagram type, into a real mermaid figure.
+    Everything else is left untouched."""
+    html = _relabel_diagram_type_fences(html)
+
     def repl(m: re.Match) -> str:
         body = m.group(1)
         if _MERMAID_START.match(_html.unescape(body).lstrip()):
@@ -347,6 +514,89 @@ _VEGA = re.compile(
     re.DOTALL,
 )
 _VEGA_FORBIDDEN_KEYS = {"url", "href", "loader"}
+_VEGA_DEFAULT_WIDTH = 520
+_VEGA_DEFAULT_HEIGHT = 280
+_VEGA_FRAME_KEYS = ("facet", "repeat", "concat", "hconcat", "vconcat")
+
+
+def _vega_channel_type(channel) -> str:
+    if not isinstance(channel, dict):
+        return ""
+    return str(channel.get("type") or "").strip().lower()
+
+
+def _vega_fix_bar_encoding(enc: dict, mark_type: str) -> None:
+    """Repair the two Vega-Lite mistakes small models make most often with
+    bar charts: a truncated value axis (bars have a zero baseline, so a
+    domain like [70, 120] makes them shoot far outside the plot) and a colour
+    field with no offset (Vega-Lite stacks the bars instead of grouping them).
+    """
+    if mark_type != "bar":
+        return
+    x, y = enc.get("x"), enc.get("y")
+    if _vega_channel_type(x) in ("nominal", "ordinal") and _vega_channel_type(y) == "quantitative":
+        value_key, band_key, offset_key = "y", "x", "xOffset"
+    elif _vega_channel_type(y) in ("nominal", "ordinal") and _vega_channel_type(x) == "quantitative":
+        value_key, band_key, offset_key = "x", "y", "yOffset"
+    else:
+        return
+
+    value_ch = enc.get(value_key)
+    if isinstance(value_ch, dict):
+        scale = value_ch.get("scale")
+        if isinstance(scale, dict):
+            domain = scale.get("domain")
+            if (isinstance(domain, list) and len(domain) == 2
+                    and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                            for v in domain)):
+                lo, hi = sorted(domain)
+                if lo > 0 or hi < 0:      # zero is outside the domain -> drop it
+                    scale.pop("domain", None)
+            if scale.get("zero") is False:
+                scale["zero"] = True
+
+        # Bar charts with a colour field are stacked by default in Vega-Lite;
+        # add the offset channel so different series sit side by side.
+        colour = enc.get("color")
+        band = enc.get(band_key)
+        band_field = band.get("field") if isinstance(band, dict) else None
+        if (offset_key not in enc and isinstance(colour, dict)
+                and colour.get("field") and colour.get("field") != band_field
+                and "stack" not in value_ch and "stack" not in enc):
+            ctype = str(colour.get("type") or "nominal").strip().lower()
+            if ctype in ("nominal", "ordinal"):
+                enc[offset_key] = {"field": colour["field"],
+                                   "type": colour.get("type") or "nominal"}
+
+
+def _vega_fix_view(view: dict) -> None:
+    mark = view.get("mark")
+    if isinstance(mark, str):
+        mark_type = mark.strip().lower()
+    elif isinstance(mark, dict) and isinstance(mark.get("type"), str):
+        mark_type = mark["type"].strip().lower()
+    else:
+        mark_type = ""
+    if mark_type and isinstance(view.get("encoding"), dict):
+        _vega_fix_bar_encoding(view["encoding"], mark_type)
+    for sub in view.get("layer") or []:
+        if isinstance(sub, dict):
+            _vega_fix_view(sub)
+    if isinstance(view.get("spec"), dict):
+        _vega_fix_view(view["spec"])
+
+
+def _normalise_vega_spec(spec: dict) -> dict:
+    # Give every chart a landscape default size. Vega-Lite's default width for
+    # a nominal axis is a 20px band step, so a two-category chart otherwise
+    # renders as a ~40px-wide sliver with overlapping labels.
+    if not any(k in spec for k in _VEGA_FRAME_KEYS):
+        if spec.get("width") in (None, "container"):
+            spec["width"] = _VEGA_DEFAULT_WIDTH
+        if spec.get("height") in (None, "container"):
+            spec["height"] = _VEGA_DEFAULT_HEIGHT
+    _vega_fix_view(spec)
+    return spec
 
 
 def _clean_vega_spec(escaped_body: str) -> str | None:
@@ -373,7 +623,8 @@ def _clean_vega_spec(escaped_body: str) -> str | None:
 
     if forbidden(spec):
         return None
-    return raw
+    spec = _normalise_vega_spec(spec)
+    return json.dumps(spec, ensure_ascii=False)
 
 
 def _vega_repl(m: re.Match) -> str:
@@ -447,13 +698,15 @@ def render_fragment(text: str) -> str:
     outer render_markdown pass still runs the Mermaid/Vega/image/figure
     post-processors over the resulting HTML, so figures inside a callout
     render exactly like figures outside one."""
-    text = _render_math(text or "")
+    text = _repair_unclosed_fences(text or "")
+    text = _render_math(text)
     text = _reflow_inline_lists(text)
     return _markdown_to_html(text)
 
 
 def render_markdown(text: str) -> str:
     text = strip_unresolved_image_placeholders(text)
+    text = _repair_unclosed_fences(text)
     text = _render_math(text)
     text = _reflow_inline_lists(text)
     text = callouts.apply_callouts(text)

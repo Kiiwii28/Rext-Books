@@ -1,7 +1,11 @@
 // Render <pre class="mermaid"> blocks to SVG, themed to match the app.
 // Mermaid is loaded lazily from a CDN the first time a diagram appears.
 
-const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/+esm";
+// Use the package's own ESM entry (relative chunk imports) rather than
+// jsDelivr's `+esm` bundle: `+esm` duplicates the config module inside each
+// lazily-loaded diagram chunk, so pie/quadrant/XY diagrams read a stale
+// default config and ignore `themeVariables` entirely.
+const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs";
 
 let mermaid = null;
 let loading = null;
@@ -18,15 +22,51 @@ function enqueue(fn) {
   return run;
 }
 
+function hexToRgb(hex) {
+  const h = String(hex || "").trim().replace("#", "");
+  if (h.length === 6) {
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  if (h.length === 3) return [...h].map((c) => parseInt(c + c, 16));
+  return null;
+}
+
+function mixHex(fg, bg, alpha) {
+  const a = hexToRgb(fg), b = hexToRgb(bg);
+  if (!a || !b) return fg;
+  const m = (i) => Math.round(alpha * a[i] + (1 - alpha) * b[i]);
+  return "#" + [m(0), m(1), m(2)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+function luma(hex) {
+  const c = hexToRgb(hex);
+  if (!c) return 0.5;
+  return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
+}
+
+function pickText(on, ink, bg) {
+  return Math.abs(luma(ink) - luma(on)) >= Math.abs(luma(bg) - luma(on)) ? ink : bg;
+}
+
 function themeVars() {
   const s = getComputedStyle(document.documentElement);
   const g = (name, fallback) => (s.getPropertyValue(name).trim() || fallback);
   const ink = g("--ink", "#2b2a28");
   const soft = g("--ink-soft", "#6b6a66");
+  const faint = g("--ink-faint", "#6f9092");
   const accent = g("--accent", "#4b3f8f");
-  return {
+  const accent2 = g("--accent-2", accent);
+  const bg = g("--bg", "#f4f4f2");
+  const ok = g("--ok", "#2a8a56");
+  const err = g("--err", "#c0492f");
+  const series = [...new Set([accent, err, ok, accent2, soft, faint].filter(Boolean))];
+  const pastel = series.map((c) => mixHex(c, bg, 0.55));
+  const cyc = (n) => Array.from({ length: n }, (_, i) => pastel[i % pastel.length] || accent);
+  const pick = (on) => pickText(on, ink, bg);
+
+  const vars = {
     accent, ink, soft,
-    warn: g("--callout-warning", "#c2410c"),
+    warn: g("--callout-attention", "#d96c00"),
     fontFamily: '"Inter", -apple-system, "Segoe UI", system-ui, sans-serif',
     fontSize: "13px",
     primaryColor: accent + "1f",
@@ -41,13 +81,62 @@ function themeVars() {
     clusterBkg: accent + "0d",
     clusterBorder: accent + "55",
     titleColor: ink,
-    edgeLabelBackground: g("--bg", "#f4f4f2"),
+    edgeLabelBackground: bg,
     labelBoxBorderColor: accent,
     actorBorder: accent,
     actorBkg: accent + "1f",
     noteBkgColor: accent + "14",
     noteBorderColor: accent + "55",
+    pieOpacity: "1",
+    pieStrokeColor: bg,
+    pieStrokeWidth: "1px",
+    pieOuterStrokeWidth: "1px",
+    pieOuterStrokeColor: soft,
+    pieTitleTextColor: ink,
+    pieSectionTextColor: ink,
+    pieLegendTextColor: ink,
+    quadrantPointFill: accent,
+    quadrantPointTextFill: pick(accent),
+    quadrantXAxisTextFill: ink,
+    quadrantYAxisTextFill: ink,
+    quadrantInternalBorderStrokeFill: soft,
+    quadrantExternalBorderStrokeFill: soft,
+    quadrantTitleFill: ink,
   };
+  // Mermaid's multi-colour diagram families (pie, timeline, quadrant, git,
+  // journey, XY chart) fall back to generic defaults unless every one of
+  // their theme variables is supplied. Fills are tints of the palette series
+  // mixed with the page background so the single ink text colour always reads.
+  cyc(12).forEach((c, i) => {
+    vars[`pie${i + 1}`] = c;
+    vars[`cScale${i}`] = c;
+    vars[`cScaleLabel${i}`] = pick(c);
+  });
+  cyc(4).forEach((c, i) => {
+    vars[`quadrant${i + 1}Fill`] = c;
+    vars[`quadrant${i + 1}TextFill`] = pick(c);
+  });
+  cyc(8).forEach((c, i) => {
+    vars[`git${i}`] = c;
+    vars[`gitInv${i}`] = pick(c);
+    vars[`gitBranchLabel${i}`] = pick(c);
+  });
+  vars.xyChart = {
+    backgroundColor: bg,
+    titleColor: ink,
+    dataLabelColor: ink,
+    legendTextColor: ink,
+    xAxisTitleColor: soft,
+    xAxisLabelColor: ink,
+    xAxisTickColor: soft,
+    xAxisLineColor: soft,
+    yAxisTitleColor: soft,
+    yAxisLabelColor: ink,
+    yAxisTickColor: soft,
+    yAxisLineColor: soft,
+    plotColorPalette: series.join(","),
+  };
+  return vars;
 }
 
 /** The diagram prompt lets the model tag nodes with class accent / muted / warn.
