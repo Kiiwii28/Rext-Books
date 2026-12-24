@@ -9,6 +9,66 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 (callouts implemented from Callout Notes guide)
+
+- **Registry** (`callouts.py`): replaced the provisional 12 generic types with
+  the user's 13 guide types — `now`, `attention`, `idea`, `definition`,
+  `follow`, `done`, `ml`, `hint`, `mn`, `note`, `eg`, `details`, `cite` — and
+  removed aliases (only exact IDs resolve; anything else still falls back to
+  the `note` style with the written name as its title). Each entry now carries
+  the guide's exact light accent (`color`, used for the 10% block tint and
+  border), a same-hue darkened `ink` for readable light-mode title/icon text
+  (contrast ~4.5 on the tinted card; backgrounds unchanged) and a brightened
+  `dark` counterpart for dark mode. Icons are matched to the guide's Lucide
+  shapes (`mouse-pointer-click`, `triangle-alert`, `lightbulb`,
+  `notebook-pen`, `arrow-down-from-line`, `check`, `search`, `flame`,
+  `notebook-tabs`, `pencil`, `send-horizontal`, `text-align-center`, `quote`);
+  `flame` and `send-horizontal` are the older Lucide shapes from the PDF.
+- **Rendering**: title-only callouts (heading, no body) now omit the empty
+  `.callout-body` element entirely. The parser still tolerates nested raw
+  Markdown, but the prompt now forbids nesting.
+- **CSS** (`style.css` and `callouts.export_css`): new rounded tinted-card
+  look matching the guide — full 1px accent border (no left bar), 10px radius,
+  15px/600 title, 14.5px body indented under the title text; dark theme uses a
+  12% tint + 30% border with the brightened accents. `:root` and both dark
+  variable blocks now define `--callout-*` and `--callout-*-ink` for all 13
+  types.
+- **Prompts** (`prompts.defaults.json`): all six callout blocks rewritten for
+  the 13 types and the user's rules — contextual heading mandatory (never the
+  type id / default label), body preferred but optional (heading-only may be a
+  full sentence; heading+body heading should be punchy and short), each type
+  used at most once, no nesting, no fold markers, no synonyms, and
+  frequency blocks with hard caps (Low ≤1, Medium 2–4, High 4–7) that count
+  any callouts already present in a draft. `common.refine_rule` unchanged.
+- **Preview**: regenerated `callouts-guide-preview.html` with the final
+  contrast-adjusted light/dark palettes. The old provisional
+  `callouts-preview.html` is still in the repo untouched.
+- **Tested with Gemini (`gemini-3.5-flash-lite`) on the scratch server**:
+  - First High run produced valid types, contextual headings and heading-only
+    `done`, but the automatic under-length extension round reused `attention`
+    and `eg`; added the draft-aware single-use wording.
+  - Second Medium run was all-unique (definition, attention, eg, note, details,
+    idea) but overshot Medium with 6 callouts; added explicit frequency caps
+    including callout counts in the draft.
+  - Third Medium run produced 3 unique callouts (definition, attention, eg)
+    with contextual headings, valid syntax and no nesting; usage 3 rounds.
+  - Visual/export check: rendered a book with all 13 types + heading-only +
+    list body + unknown `warning` fallback; live preview screenshot verified in
+    both light and dark themes; PDF and EPUB contain all callouts with pastel
+    tints, icons and readable title colours; Markdown export keeps the raw
+    syntax; word-count stripping still excludes callouts.
+
+## 2026-12-24 (callout guide received — preview only, no app changes yet)
+
+- Read the 9-page `Callout Notes` guide (13 types: `now`, `attention`,
+  `idea`, `definition`, `follow`, `done`, `ml`, `hint`, `mn`, `note`, `eg`,
+  `details`, `cite`) and built a standalone `callouts-guide-preview.html`
+  matching its colours (extracted from the PDF), Lucide icons, Segoe UI
+  Semibold headings / regular body, and rounded tinted-card layout, with light
+  and dark themes side by side and the guide's extra examples. App files
+  (`callouts.py`, `style.css`, `prompts.defaults.json`, etc.) are intentionally
+  untouched until the user signs off; proposed LLM prompts were shared in chat.
+
 ## 2026-12-24 (final checks after callouts/diagrams/usage work)
 
 - Swept every Mermaid diagram type named in the prompt guide against

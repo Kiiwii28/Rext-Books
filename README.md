@@ -166,14 +166,18 @@ Open <http://127.0.0.1:5000>.
   nodes) with labelled arrows and optional `accent` / `muted` / `warn` node
   classes; figures are height-capped so a tall one can't overflow a PDF page.
 - **Callouts** — an opt-in toggle in Advanced with its own frequency (Low / Medium
-  / High), written by the model as Obsidian-style blockquotes (`> [!tip] Title` +
-  `> body`). The app renders them as coloured cards with icons in the preview,
-  PDF and EPUB, and an unknown/invented type falls back harmlessly to the `note`
-  style (anything malformed remains an ordinary blockquote). Markdown export
-  keeps the raw syntax, so the same callouts render with your Obsidian Callout
-  Manager setup. Callout text does not count toward the Length word target.
-  The 12-type registry lives in `callouts.py` and `prompts.defaults.json`; it is
-  provisional pending the user's Callout Manager mapping.
+  / High), written by the model as Obsidian-style blockquotes (`> [!type] Heading`
+  + optional `> body`). The app renders them as rounded tinted cards with Lucide
+  icons in the preview, PDF and EPUB, matched to the 13 types in the Callout Notes
+  guide: `now`, `attention`, `idea`, `definition`, `follow`, `done`, `ml`, `hint`,
+  `mn`, `note`, `eg`, `details`, `cite`. Headings are mandatory and contextual;
+  each type is used at most once per generation and nested callouts are
+  disallowed. Only those exact IDs exist — an unknown/invented type falls back
+  harmlessly to the `note` style (anything malformed remains an ordinary
+  blockquote). Markdown export keeps the raw syntax, so the same callouts render
+  with your Obsidian Callout Manager setup. Callout text does not count toward the
+  Length word target. The registry lives in `callouts.py` and
+  `prompts.defaults.json`.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
   or add a link. Files are stored under `books/assets/<bookId>/`.
 - **Books are private to your browser** — every book is stamped with an id kept in

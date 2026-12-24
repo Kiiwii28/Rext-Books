@@ -26,20 +26,36 @@
   --ok: #2a8a56;
   --err: #c0492f;
 
-  /* Callout type colours (Obsidian-style callouts; keep in step with
-     callouts.CALLOUTS — the registry owns the same hexes). */
-  --callout-note: #2563eb;
-  --callout-abstract: #0e7490;
-  --callout-info: #1d4ed8;
-  --callout-tip: #0d9488;
-  --callout-success: #15803d;
-  --callout-question: #b45309;
-  --callout-warning: #c2410c;
-  --callout-failure: #b91c1c;
-  --callout-danger: #dc2626;
-  --callout-bug: #be123c;
-  --callout-example: #7c3aed;
-  --callout-quote: #64748b;
+  /* Callout type colours (Obsidian Callout Notes guide; keep in step with
+     callouts.CALLOUTS — the registry owns the same hexes). --callout-* is the
+     guide's accent used for the block tint + border; --callout-*-ink is the
+     same hue darkened for readable title/icon text on light backgrounds. */
+  --callout-now: #ff297e;
+  --callout-now-ink: #cb0051;
+  --callout-attention: #d96c00;
+  --callout-attention-ink: #a45100;
+  --callout-idea: #ece522;
+  --callout-idea-ink: #74710a;
+  --callout-definition: #a2f02d;
+  --callout-definition-ink: #4c7909;
+  --callout-follow: #2afe38;
+  --callout-follow-ink: #017f09;
+  --callout-done: #0cb54f;
+  --callout-done-ink: #087935;
+  --callout-ml: #1a9900;
+  --callout-ml-ink: #147800;
+  --callout-hint: #2db7b5;
+  --callout-hint-ink: #1d7574;
+  --callout-mn: #0093b8;
+  --callout-mn-ink: #00718e;
+  --callout-note: #086ddd;
+  --callout-note-ink: #0763ca;
+  --callout-eg: #9900ff;
+  --callout-eg-ink: #9200f3;
+  --callout-details: #cb0696;
+  --callout-details-ink: #bc068b;
+  --callout-cite: #9e9e9e;
+  --callout-cite-ink: #6a6a6a;
 
   --iris: linear-gradient(115deg, #e5eec1, #a2d4ab, #3eaca8, #547a82, #a2d4ab);
   --iris-soft: linear-gradient(115deg,
@@ -78,18 +94,32 @@
     --accent-ink: #0c2b2a;
     --ok: #58c98a;
 
-    --callout-note: #7cb7ff;
-    --callout-abstract: #67e8f9;
-    --callout-info: #93c5fd;
-    --callout-tip: #5eead4;
-    --callout-success: #86efac;
-    --callout-question: #fcd34d;
-    --callout-warning: #fdba74;
-    --callout-failure: #fca5a5;
-    --callout-danger: #f87171;
-    --callout-bug: #fda4af;
-    --callout-example: #c4b5fd;
-    --callout-quote: #cbd5e1;
+    --callout-now: #ff75a8;
+    --callout-now-ink: #ff75a8;
+    --callout-attention: #ff9a3d;
+    --callout-attention-ink: #ff9a3d;
+    --callout-idea: #f0ea4a;
+    --callout-idea-ink: #f0ea4a;
+    --callout-definition: #b3f05a;
+    --callout-definition-ink: #b3f05a;
+    --callout-follow: #5cff6f;
+    --callout-follow-ink: #5cff6f;
+    --callout-done: #34d178;
+    --callout-done-ink: #34d178;
+    --callout-ml: #4fc93a;
+    --callout-ml-ink: #4fc93a;
+    --callout-hint: #45cfcc;
+    --callout-hint-ink: #45cfcc;
+    --callout-mn: #35b7db;
+    --callout-mn-ink: #35b7db;
+    --callout-note: #64a7ff;
+    --callout-note-ink: #64a7ff;
+    --callout-eg: #c48bff;
+    --callout-eg-ink: #c48bff;
+    --callout-details: #f473c9;
+    --callout-details-ink: #f473c9;
+    --callout-cite: #c4c4c4;
+    --callout-cite-ink: #c4c4c4;
   }
 }
 :root[data-theme="dark"] {
@@ -114,18 +144,32 @@
   --accent-ink: #0c2b2a;
   --ok: #58c98a;
 
-  --callout-note: #7cb7ff;
-  --callout-abstract: #67e8f9;
-  --callout-info: #93c5fd;
-  --callout-tip: #5eead4;
-  --callout-success: #86efac;
-  --callout-question: #fcd34d;
-  --callout-warning: #fdba74;
-  --callout-failure: #fca5a5;
-  --callout-danger: #f87171;
-  --callout-bug: #fda4af;
-  --callout-example: #c4b5fd;
-  --callout-quote: #cbd5e1;
+  --callout-now: #ff75a8;
+  --callout-now-ink: #ff75a8;
+  --callout-attention: #ff9a3d;
+  --callout-attention-ink: #ff9a3d;
+  --callout-idea: #f0ea4a;
+  --callout-idea-ink: #f0ea4a;
+  --callout-definition: #b3f05a;
+  --callout-definition-ink: #b3f05a;
+  --callout-follow: #5cff6f;
+  --callout-follow-ink: #5cff6f;
+  --callout-done: #34d178;
+  --callout-done-ink: #34d178;
+  --callout-ml: #4fc93a;
+  --callout-ml-ink: #4fc93a;
+  --callout-hint: #45cfcc;
+  --callout-hint-ink: #45cfcc;
+  --callout-mn: #35b7db;
+  --callout-mn-ink: #35b7db;
+  --callout-note: #64a7ff;
+  --callout-note-ink: #64a7ff;
+  --callout-eg: #c48bff;
+  --callout-eg-ink: #c48bff;
+  --callout-details: #f473c9;
+  --callout-details-ink: #f473c9;
+  --callout-cite: #c4c4c4;
+  --callout-cite-ink: #c4c4c4;
 }
 
 * { box-sizing: border-box; }
@@ -883,41 +927,56 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 .markdown-body .img-figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .markdown-body .img-figure figcaption { font-size: 12.5px; font-style: italic; color: var(--ink-faint); margin-top: 6px; }
 
-/* ---------- callouts (Obsidian-style) ---------- */
+/* ---------- callouts (Obsidian Callout Notes guide) ---------- */
 .markdown-body .callout {
   --c: var(--callout-note);
-  margin: 1.15em 0; padding: 12px 14px 12px 15px;
-  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
-  border-left: 4px solid var(--c);
+  --ci: var(--callout-note-ink);
+  margin: 1.15em 0; padding: 12px 15px 13px;
+  border: 1px solid color-mix(in srgb, var(--c) 15%, transparent);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--c) 9%, transparent);
-  box-shadow: var(--shine);
+  background: color-mix(in srgb, var(--c) 10%, transparent);
   color: var(--ink);
 }
-.markdown-body .callout-note { --c: var(--callout-note); }
-.markdown-body .callout-abstract { --c: var(--callout-abstract); }
-.markdown-body .callout-info { --c: var(--callout-info); }
-.markdown-body .callout-tip { --c: var(--callout-tip); }
-.markdown-body .callout-success { --c: var(--callout-success); }
-.markdown-body .callout-question { --c: var(--callout-question); }
-.markdown-body .callout-warning { --c: var(--callout-warning); }
-.markdown-body .callout-failure { --c: var(--callout-failure); }
-.markdown-body .callout-danger { --c: var(--callout-danger); }
-.markdown-body .callout-bug { --c: var(--callout-bug); }
-.markdown-body .callout-example { --c: var(--callout-example); }
-.markdown-body .callout-quote { --c: var(--callout-quote); }
+.markdown-body .callout-now { --c: var(--callout-now); --ci: var(--callout-now-ink); }
+.markdown-body .callout-attention { --c: var(--callout-attention); --ci: var(--callout-attention-ink); }
+.markdown-body .callout-idea { --c: var(--callout-idea); --ci: var(--callout-idea-ink); }
+.markdown-body .callout-definition { --c: var(--callout-definition); --ci: var(--callout-definition-ink); }
+.markdown-body .callout-follow { --c: var(--callout-follow); --ci: var(--callout-follow-ink); }
+.markdown-body .callout-done { --c: var(--callout-done); --ci: var(--callout-done-ink); }
+.markdown-body .callout-ml { --c: var(--callout-ml); --ci: var(--callout-ml-ink); }
+.markdown-body .callout-hint { --c: var(--callout-hint); --ci: var(--callout-hint-ink); }
+.markdown-body .callout-mn { --c: var(--callout-mn); --ci: var(--callout-mn-ink); }
+.markdown-body .callout-note { --c: var(--callout-note); --ci: var(--callout-note-ink); }
+.markdown-body .callout-eg { --c: var(--callout-eg); --ci: var(--callout-eg-ink); }
+.markdown-body .callout-details { --c: var(--callout-details); --ci: var(--callout-details-ink); }
+.markdown-body .callout-cite { --c: var(--callout-cite); --ci: var(--callout-cite-ink); }
 .markdown-body .callout-title {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 0.96em; font-weight: 700; line-height: 1.35;
-  color: var(--c);
+  display: flex; align-items: flex-start; gap: 8px;
+  font-size: 15px; font-weight: 600; line-height: 1.35;
+  color: var(--ci);
 }
-.markdown-body .callout-icon { display: inline-flex; flex: none; width: 17px; height: 17px; }
+.markdown-body .callout-icon { display: inline-flex; flex: none; width: 18px; height: 18px; margin-top: 0; }
 .markdown-body .callout-icon svg { display: block; width: 100%; height: 100%; }
-.markdown-body .callout-body { margin-top: 5px; }
+.markdown-body .callout-body { margin-top: 5px; padding-left: 26px; font-size: 14.5px; line-height: 1.55; }
 .markdown-body .callout-body > :first-child { margin-top: 0; }
 .markdown-body .callout-body > :last-child { margin-bottom: 0; }
 .markdown-body .callout-body p { margin: 0.45em 0; }
+.markdown-body .callout-body ul, .markdown-body .callout-body ol { margin: 0.45em 0; padding-left: 1.25em; }
+.markdown-body .callout-body li + li { margin-top: 2px; }
 .markdown-body .callout-body .callout { margin: 0.8em 0; }
+
+/* Dark theme gives the callout block a stronger tint and border while keeping
+   the same hues; the :root dark blocks above swap --callout-* and --ink. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .markdown-body .callout {
+    border-color: color-mix(in srgb, var(--c) 30%, transparent);
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+  }
+}
+:root[data-theme="dark"] .markdown-body .callout {
+  border-color: color-mix(in srgb, var(--c) 30%, transparent);
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
 
 /* ---------- structured blocks (stats / compare / steps / timeline) ---------- */
 .markdown-body .structured-figure {

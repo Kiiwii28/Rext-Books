@@ -9,13 +9,15 @@ of the block prefixed by ``> ``::
 
 The model writes that syntax; the app owns the HTML. ``apply_callouts``
 turns every recognised block into a ``div.callout`` with an icon, a title and
-the ordinary Markdown-rendered body — recursively, so a nested callout works
-too. Anything that does not parse cleanly is left exactly as it was (a plain
+the ordinary Markdown-rendered body — recursively, so nested callouts in raw
+Markdown still work, though the prompt tells the model not to nest them.
+Anything that does not parse cleanly is left exactly as it was (a plain
 blockquote), and an unknown/typo'd type renders with the ``note`` styling and
 the written name as its title — the same fallback Obsidian itself uses.
 
 The registry below is the one source of truth for which types exist, their
-aliases, default titles, icons and colours. The prompt guide in
+default titles, icons and colours, matched to the user's Obsidian
+``Callout Notes`` guide (13 types, no aliases). The prompt guide in
 ``prompts.defaults.json`` lists the same types; keep the two in step.
 """
 
@@ -35,75 +37,98 @@ def _svg(inner: str) -> str:
     return f"<svg {_SVG_ATTRS}>{inner}</svg>"
 
 
-# Simple, self-contained line icons (24×24, stroke = currentColor) so the
-# callouts render identically in the live preview, printed PDF and EPUB with
-# no icon font or network request.
+# Self-contained line icons (24×24, stroke = currentColor) matched to the
+# user's Callout Notes guide / Obsidian's Lucide set, so callouts render
+# identically in the live preview, printed PDF and EPUB with no icon font or
+# network request. `hint` (flame) and `eg` (send-horizontal) keep the exact
+# older Lucide shapes from the guide rather than the newer upstream paths.
 _ICONS = {
-    "note": '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-    "abstract": (
-        '<rect x="8" y="2" width="8" height="4" rx="1"/>'
-        '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'
-        '<path d="M8 12h8"/><path d="M8 16h5"/>'
+    "now": (
+        '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/>'
+        '<path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/>'
+        '<path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949'
+        'l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>'
     ),
-    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
-    "tip": (
-        '<path d="M12 22c4 0 7-2.7 7-6.7 0-2.8-1.8-4.8-3.5-6.6C14 7.2 13 5.4 13 3'
-        'c-3 2-4.2 5-3 8.3-1.2-.4-2.1-1.3-2.6-2.6C6 10.6 5 13 5 15.3 5 19.3 8 22 12 22Z"/>'
-    ),
-    "success": '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
-    "question": (
-        '<circle cx="12" cy="12" r="9"/>'
-        '<path d="M9.2 9a2.9 2.9 0 0 1 5.6 1c0 2-2.8 2.5-2.8 4"/>'
-        '<path d="M12 17.2h.01"/>'
-    ),
-    "warning": (
-        '<path d="M10.3 3.6 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/>'
+    "attention": (
+        '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/>'
         '<path d="M12 9v4"/><path d="M12 17h.01"/>'
     ),
-    "failure": '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
-    "danger": '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
-    "bug": (
-        '<rect x="8" y="7" width="8" height="12" rx="4"/><path d="M12 7V4"/>'
-        '<path d="M9 4 7 2"/><path d="M15 4l2-2"/><path d="M4 13h4"/>'
-        '<path d="M16 13h4"/><path d="M5 9l3 2"/><path d="M19 9l-3 2"/>'
-        '<path d="M5 18l3-2"/><path d="M19 18l-3-2"/>'
+    "idea": (
+        '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8'
+        'c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/>'
+        '<path d="M9 18h6"/><path d="M10 22h4"/>'
     ),
-    "example": (
-        '<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/>'
-        '<path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>'
+    "definition": (
+        '<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/>'
+        '<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/>'
+        '<path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854'
+        'l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>'
     ),
-    "quote": (
-        '<path d="M7 7h4v4H7z"/><path d="M13 7h4v4h-4z"/>'
-        '<path d="M7 11c0 3 2 5 4 6"/><path d="M13 11c0 3 2 5 4 6"/>'
+    "follow": '<path d="M19 3H5"/><path d="M12 21V7"/><path d="m6 15 6 6 6-6"/>',
+    "done": '<path d="M20 6 9 17l-5-5"/>',
+    "ml": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/>',
+    "hint": (
+        '<path d="M12 3C12.667 5.667 14 7.833 16 9.5C18 11.167 19 13 19 15'
+        'C19 15.928 18.822 16.821 18.467 17.679C18.112 18.536 17.606 19.293'
+        ' 16.95 19.95C16.293 20.606 15.536 21.112 14.679 21.467'
+        'C13.821 21.822 12.928 22 12 22C11.072 22 10.179 21.822 9.321 21.467'
+        'C8.464 21.112 7.707 20.606 7.05 19.95C6.394 19.293 5.888 18.536'
+        ' 5.533 17.679C5.178 16.821 5 15.928 5 15C5 13.889 5.333 12.889 6 12'
+        'C6 12.332 6.063 12.65 6.19 12.957C6.317 13.263 6.498 13.533 6.732'
+        ' 13.768C6.967 14.002 7.237 14.183 7.543 14.31C7.85 14.437 8.168 14.5'
+        ' 8.5 14.5C8.832 14.5 9.15 14.437 9.457 14.31C9.763 14.183 10.033'
+        ' 14.002 10.268 13.768C10.502 13.533 10.683 13.263 10.81 12.957'
+        'C10.937 12.65 11 12.332 11 12C11 10 9.5 9 9.5 7C9.5 5.667 10.333'
+        ' 4.333 12 3"/>'
+    ),
+    "mn": (
+        '<path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/>'
+        '<rect width="16" height="20" x="4" y="2" rx="2"/>'
+        '<path d="M15 2v20"/><path d="M15 7h5"/><path d="M15 12h5"/><path d="M15 17h5"/>'
+    ),
+    "note": (
+        '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83'
+        'l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>'
+        '<path d="m15 5 4 4"/>'
+    ),
+    "eg": (
+        '<path d="M3.714 3.048C3.511 2.949 3.326 2.976 3.159 3.129C2.992 3.282 2.949 3.464'
+        ' 3.031 3.675L5.874 11.302C6.047 11.767 6.047 12.233 5.874 12.698'
+        'L3.032 20.325C2.951 20.536 2.993 20.718 3.16 20.87C3.326 21.023 3.511'
+        ' 21.051 3.714 20.952L21.714 12.452C21.905 12.362 22 12.211 22 12'
+        'C22 11.789 21.905 11.638 21.714 11.548L3.714 3.048ZM6 12L22 12"/>'
+    ),
+    "details": '<path d="M21 5H3"/><path d="M17 12H7"/><path d="M19 19H5"/>',
+    "cite": (
+        '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2'
+        ' 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>'
+        '<path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2'
+        ' 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>'
     ),
 }
 
-# color = light-theme title/border hue, dark = the brighter counterpart used
-# on dark backgrounds (live dark theme and dark export palettes). These are
-# deliberately provisional; when the user's Callout Manager mapping arrives,
-# update this table plus style.css's :root custom properties together.
+# Colors matched to the Callout Notes guide. `color` is the exact guide accent
+# (used for the 10% block tint and border), `ink` is the same hue darkened just
+# enough for readable title/icon contrast on light backgrounds, and `dark` is
+# the brightened counterpart for dark mode. Keep in step with style.css's
+# :root callout variables.
 CALLOUTS: dict[str, dict] = {
-    "note":     {"label": "Note",     "aliases": (),                    "color": "#2563EB", "dark": "#7CB7FF"},
-    "abstract": {"label": "Abstract", "aliases": ("summary", "tldr"),   "color": "#0E7490", "dark": "#67E8F9"},
-    "info":     {"label": "Info",     "aliases": (),                    "color": "#1D4ED8", "dark": "#93C5FD"},
-    "tip":      {"label": "Tip",      "aliases": ("hint", "important"), "color": "#0D9488", "dark": "#5EEAD4"},
-    "success":  {"label": "Success",  "aliases": ("check", "done"),     "color": "#15803D", "dark": "#86EFAC"},
-    "question": {"label": "Question", "aliases": ("help", "faq"),       "color": "#B45309", "dark": "#FCD34D"},
-    "warning":  {"label": "Warning",  "aliases": ("caution", "attention"), "color": "#C2410C", "dark": "#FDBA74"},
-    "failure":  {"label": "Failure",  "aliases": ("fail", "missing"),   "color": "#B91C1C", "dark": "#FCA5A5"},
-    "danger":   {"label": "Danger",   "aliases": ("error",),            "color": "#DC2626", "dark": "#F87171"},
-    "bug":      {"label": "Bug",      "aliases": (),                    "color": "#BE123C", "dark": "#FDA4AF"},
-    "example":  {"label": "Example",  "aliases": (),                    "color": "#7C3AED", "dark": "#C4B5FD"},
-    "quote":    {"label": "Quote",    "aliases": ("cite",),             "color": "#64748B", "dark": "#CBD5E1"},
+    "now":        {"label": "Now",        "color": "#ff297e", "ink": "#cb0051", "dark": "#ff75a8"},
+    "attention":  {"label": "Attention",  "color": "#d96c00", "ink": "#a45100", "dark": "#ff9a3d"},
+    "idea":       {"label": "Idea",       "color": "#ece522", "ink": "#74710a", "dark": "#f0ea4a"},
+    "definition": {"label": "Definition", "color": "#a2f02d", "ink": "#4c7909", "dark": "#b3f05a"},
+    "follow":     {"label": "Follow",     "color": "#2afe38", "ink": "#017f09", "dark": "#5cff6f"},
+    "done":       {"label": "Done",       "color": "#0cb54f", "ink": "#087935", "dark": "#34d178"},
+    "ml":         {"label": "Ml",         "color": "#1a9900", "ink": "#147800", "dark": "#4fc93a"},
+    "hint":       {"label": "Hint",       "color": "#2db7b5", "ink": "#1d7574", "dark": "#45cfcc"},
+    "mn":         {"label": "Mn",         "color": "#0093b8", "ink": "#00718e", "dark": "#35b7db"},
+    "note":       {"label": "Note",       "color": "#086ddd", "ink": "#0763ca", "dark": "#64a7ff"},
+    "eg":         {"label": "Eg",         "color": "#9900ff", "ink": "#9200f3", "dark": "#c48bff"},
+    "details":    {"label": "Details",    "color": "#cb0696", "ink": "#bc068b", "dark": "#f473c9"},
+    "cite":       {"label": "Cite",       "color": "#9e9e9e", "ink": "#6a6a6a", "dark": "#c4c4c4"},
 }
 
 FALLBACK = "note"
-
-_ALIASES: dict[str, str] = {}
-for _cid, _meta in CALLOUTS.items():
-    _ALIASES[_cid] = _cid
-    for _alias in _meta["aliases"]:
-        _ALIASES[_alias] = _cid
 
 _CALLOUT_LINE = re.compile(
     r'^[ ]{0,3}>[ ]?\[!(?P<type>[A-Za-z0-9_-]+)\][+-]?(?P<rest>.*)$'
@@ -120,13 +145,12 @@ def _clean_type(raw: str) -> str:
 def lookup(raw_type: str) -> tuple[str, str]:
     """``(canonical_id, default_title)`` for a written callout type.
 
-    Known types and aliases resolve to their canonical entry. An unknown type
-    gets the same treatment Obsidian gives it: the ``note`` style, titled with
-    the written type in title case (rather than inventing a new style)."""
+    Only the exact ids in CALLOUTS exist (no aliases). An unknown type gets
+    the same treatment Obsidian gives it: the ``note`` style, titled with the
+    written type in title case (rather than inventing a new style)."""
     key = _clean_type(raw_type)
-    cid = _ALIASES.get(key)
-    if cid:
-        return cid, CALLOUTS[cid]["label"]
+    if key in CALLOUTS:
+        return key, CALLOUTS[key]["label"]
     pretty = re.sub(r"[-_]+", " ", str(raw_type or "")).strip()
     if pretty:
         return FALLBACK, pretty.title()
@@ -171,12 +195,13 @@ def _render_callout(raw_type: str, rest: str, body_lines: list[str]) -> str:
         body_html = ""
 
     title_html = _html.escape(title)
+    body = (f'<div class="callout-body">\n{body_html}\n</div>\n'
+            if body_html else "")
     return (
         f'<div class="callout callout-{cid}" data-callout="{cid}">\n'
         f'<div class="callout-title"><span class="callout-icon" '
         f'data-icon="{cid}"></span>{title_html}</div>\n'
-        f'<div class="callout-body">\n{body_html}\n</div>\n'
-        f'</div>'
+        f'{body}</div>'
     )
 
 
@@ -276,6 +301,18 @@ def is_dark(hex_color: str) -> bool:
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 140
 
 
+def _mix(fg: str, bg: str, alpha: float) -> str:
+    """Opaque blend of ``fg`` over ``bg`` at ``alpha`` as #rrggbb, for export
+    engines that handle explicit colors more reliably than rgba()."""
+    fr, fg_, fb = _rgb(fg)
+    br, bg_, bb = _rgb(bg)
+    return "#{:02x}{:02x}{:02x}".format(
+        max(0, min(255, round(alpha * fr + (1 - alpha) * br))),
+        max(0, min(255, round(alpha * fg_ + (1 - alpha) * bg_))),
+        max(0, min(255, round(alpha * fb + (1 - alpha) * bb))),
+    )
+
+
 def export_css(p: dict[str, str] | None = None) -> str:
     """Callout CSS for the PDF/Pages and EPUB documents.
 
@@ -283,27 +320,37 @@ def export_css(p: dict[str, str] | None = None) -> str:
     e-reader engines render them; ``p`` is the export palette (dark palettes
     switch to each type's brighter dark-side hue)."""
     palette = p or {"bg": "#FFFFFF", "text": "#1F2430", "muted": "#6B7280"}
-    dark = is_dark(palette.get("bg", "#FFFFFF"))
+    page_bg = palette.get("bg", "#FFFFFF")
+    text = palette.get("text", "#1F2430")
+    dark = is_dark(page_bg)
     rules: list[str] = [
-        ".callout { margin: 1.1em 0; padding: 9pt 11pt; border-style: solid;"
-        " border-width: .75pt .75pt .75pt 3pt; border-radius: 6pt;"
+        ".callout { margin: 1.1em 0; padding: 8pt 10pt 9pt; border-style: solid;"
+        " border-width: .75pt; border-radius: 7pt;"
+        f" color: {text};"
         " break-inside: avoid; page-break-inside: avoid; }",
-        ".callout-title { font-family: 'Helvetica Neue', Arial, sans-serif;"
-        " font-size: 9.5pt; font-weight: 700; line-height: 1.35; }",
-        ".callout-icon { display: inline-block; width: 11pt; height: 11pt;"
-        " vertical-align: -1.5pt; margin-right: 4pt; }",
+        ".callout-title { font-family: 'Segoe UI', 'Inter', 'Helvetica Neue',"
+        " Arial, sans-serif; font-size: 10.5pt; font-weight: 600; line-height: 1.35; }",
+        ".callout-icon { display: inline-block; width: 13pt; height: 13pt;"
+        " vertical-align: -2pt; margin-right: 5pt; }",
         ".callout-icon svg { display: block; width: 100%; height: 100%; }",
-        ".callout-body { margin-top: 4pt; }",
+        ".callout-body { margin-top: 3.5pt; margin-left: 18pt; font-size: 10pt;"
+        " line-height: 1.5; }",
         ".callout-body > :first-child { margin-top: 0; }",
         ".callout-body > :last-child { margin-bottom: 0; }",
         ".callout-body p { margin: .45em 0; }",
+        ".callout-body ul, .callout-body ol { margin: .45em 0; padding-left: 1.25em; }",
     ]
     for cid, meta in CALLOUTS.items():
-        color = meta["dark"] if dark else meta["color"]
+        if dark:
+            accent = ink = meta["dark"]
+            fill = _mix(accent, page_bg, 0.12)
+            border = _mix(accent, page_bg, 0.30)
+        else:
+            accent, ink = meta["color"], meta["ink"]
+            fill = _mix(accent, page_bg, 0.10)
+            border = _mix(accent, page_bg, 0.145)
         rules.append(
-            f".callout-{cid} {{ background-color: {_rgba(color, 0.13)};"
-            f" border-color: {_rgba(color, 0.38)};"
-            f" border-left-color: {color}; }}"
+            f".callout-{cid} {{ background-color: {fill}; border-color: {border}; }}"
         )
-        rules.append(f".callout-{cid} .callout-title {{ color: {color}; }}")
+        rules.append(f".callout-{cid} .callout-title {{ color: {ink}; }}")
     return "\n".join(rules)

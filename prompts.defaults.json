@@ -342,45 +342,45 @@
     },
     "content.rules.callouts.off": {
       "group": "Content",
-      "label": "Callout rule ? disabled",
+      "label": "Callout rule — disabled",
       "help": "",
       "tier": "safe",
-      "text": "Do not use Obsidian-style callout blocks in this response ? no line may start with \"> [!\" (for example \"> [!tip]\"). Write ordinary paragraphs, lists and blockquotes instead."
+      "text": "Do not use Obsidian-style callout blocks in this response — no line may start with \"> [!\". Write ordinary paragraphs, lists and blockquotes instead."
     },
     "content.rules.callouts.on": {
       "group": "Content",
-      "label": "Callout rule ? enabled",
-      "help": "Must keep the '> [!type]' shape: callouts.py only renders that syntax (anything else falls back to a plain blockquote).",
+      "label": "Callout rule — enabled",
+      "help": "Must keep the '> [!type] Heading' shape: callouts.py only renders that syntax, and the heading is mandatory.",
       "tier": "careful",
-      "text": "Callouts, when used, must be Obsidian-style callout blocks: a blockquote whose first line is \"> [!type]\" (optionally followed by a short title on the same line), with every following line of the callout starting with \"> \". Use ONLY the callout types listed in the callout guide below ? never invent a type, never change the spelling of one, and never use a callout just to decorate ordinary prose. If no listed type fits, use a normal paragraph or list."
+      "text": "Callouts, when used, must be Obsidian-style callout blocks: a blockquote whose first line is \"> [!type] Heading\" — the heading is mandatory and must follow the type on the same line; if there is a body, every body line starts with \"> \". Put a blank line before and after the whole callout. Use ONLY the 13 callout types listed in the callout guide below — the type id is syntax only, never a heading; write it in lowercase exactly as shown, never invent a type or use a synonym, and never use a callout just to decorate ordinary prose. Do not nest a callout inside another callout. Never use the same callout type twice in the finished subsection — if a draft already contains callouts, treat their types as already used. If no listed type fits what you want to say, use a normal paragraph or list instead."
     },
     "content.defaults.callout_guide": {
       "group": "Content",
       "label": "Callout types & usage guide",
-      "help": "The 12 allowed callout types and when to use each. Keep the type names/aliases in step with callouts.CALLOUTS and the colours in style.css / callouts.py.",
+      "help": "The 13 allowed callout types and when to use each, plus the heading/body rules. Keep the type names in step with callouts.CALLOUTS and the colours in style.css / callouts.py.",
       "tier": "careful",
-      "text": "Callout guide ? these are the only callout types that exist. Write the type in lowercase exactly as shown; a name in parentheses is a built-in alias you may use instead.\n- note: a general aside, context or caveat that doesn't fit another type.\n- abstract (aliases: summary, tldr): a short preview of the subsection's key takeaway up front.\n- info: neutral background information or a definition.\n- tip (aliases: hint, important): a practical shortcut, best practice or hint.\n- success (aliases: check, done): a positive result, confirmation or thing that works.\n- question (aliases: help, faq): a question to think about, or a common question.\n- warning (aliases: caution, attention): something that can go wrong or needs care.\n- failure (aliases: fail, missing): a common mistake, failure mode or what does not work.\n- danger (aliases: error): a serious risk or hard rule.\n- bug: a defect, edge case or implementation gotcha.\n- example: a worked example kept separate from the main text.\n- quote (aliases: cite): a quotation or cited passage.\n\nFollow this shape exactly (the title after the type is optional):\n> [!tip] Keep it short\n> Callouts are for genuine asides, not decoration."
+      "text": "Callout guide — these are the only callout types that exist (13). Write the type in lowercase exactly as shown; synonyms do not work. The heading is mandatory: never write a bare \"> [!type]\" line, and never use the type's id or default label as the heading. Make the heading contextual and part of the prose — it should make sense on its own to the reader and fit the point being made (for example, for \"now\" use headings like \"Let's switch gears\", \"Our next focus\" or \"Main point\", not always \"Now\"; for \"ml\" or \"mn\", never use \"Ml\" or \"Mn\" as the heading). The body is preferred but optional: if the heading alone carries the complete point, the heading may be a full sentence and the body can be omitted; when there is a body, keep the heading to a few words — punchy and catchy, like a headline — and let the body develop it.\n\n- now: use when something needs focusing on, or the gears are switching — e.g. moving from another topic to a new focus.\n- attention: a warning — a flawed way of thinking to avoid, or something to be careful about applying.\n- idea: a suggested or generated idea, or the distilled idea to take away.\n- definition: a really key definition the reader should take away. Use this type only once, and only if it pertains to the actual subject of the subsection.\n- follow: connect two ideas — how they link or blend together — or use it to change topic.\n- done: highlight a learning objective or a concept the reader should now understand, or something achieved.\n- ml: an interesting point worth looking up or exploring further — relevant, but there isn't time to cover it here and the subsection should stay on topic.\n- hint: a hint, tip or important thing to remember — a nugget of wisdom the reader might miss on a quick skim.\n- mn: a side note or aside — an interesting comment, possibly opinionated.\n- note: a general note or highlight — e.g. \"Note that ...\", or a fact pulled out of the body so it stands out.\n- eg: an example; lists are allowed (see the list shape below).\n- details: further details, or a case study to explore.\n- cite: a quotation or citation — a quote block stands out and is easier to remember.\n\nUsage rules:\n- Callouts exist for visual enrichment; never use one just to decorate ordinary prose or carry the main explanation.\n- Use the heading and the body with sense, cohesive and coherent with the point being made.\n- Do not use the same callout type more than once in a single response or in the finished subsection. If a draft is supplied and already contains callouts, treat those types as already used — do not add another callout of a type that appears in the draft. If you need another callout, choose a different type; if none fits, use ordinary prose.\n- Prefer option 3: a meaningful heading AND a body. Option 2 (heading only, no body) is allowed only when applicable. Never use option 1 (no custom heading, body only).\n- Never add \"+\" or \"-\" after the type — callouts are never collapsible.\n- Do not nest a callout inside another callout.\n\nShapes — heading and body:\n> [!idea] A clearer way to think about it\n> One or two sentences that explain the idea.\n\nHeading only (a full sentence carrying the complete point):\n> [!done] You can now explain how supply shocks move prices.\n\nList shape — a callout body can contain a list; keep the \"> \" prefix on every line and use a bare \"> \" line for a blank line:\n> [!eg] Worked example\n> - First item\n> - Second item\n>\n> Closing sentence.\n\nKeep each callout concise: usually one to three sentences or a short list; a worked example, case study or quotation may be longer. Callout bodies are ordinary Markdown — bold, italics, inline code, links and lists are fine."
     },
     "content.defaults.callout_frequency.low": {
       "group": "Content",
-      "label": "Callout frequency ? Low",
+      "label": "Callout frequency — Low",
       "help": "",
       "tier": "safe",
-      "text": "Use at most one callout in this subsection, and only where it genuinely helps ? most subsections should have none. Text inside a callout is extra and does not count towards the requested length, so the body must still reach the target without it."
+      "text": "Use callouts very sparingly — at most one in this subsection in total (including any callouts already in a draft), and only where it genuinely helps; most subsections should have none. Never add one just to satisfy the setting. If a draft already contains callouts, count them toward this target and do not repeat their types. Callout text is extra and does not count towards the requested length, so the main body must still reach the target without it."
     },
     "content.defaults.callout_frequency.medium": {
       "group": "Content",
-      "label": "Callout frequency ? Medium",
+      "label": "Callout frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "Use callouts where they genuinely help ? typically two to four per subsection, each a different type when possible. Never force them. Text inside a callout is extra and does not count towards the requested length, so the body must still reach the target without it."
+      "text": "Use callouts where they genuinely help — in a standard subsection aim for two to four, each a different type, and never more than four in total (including any callouts already in a draft); scale that down for a short subsection and never force one. If a draft already contains callouts, count them toward this target and do not repeat their types. Never place two callouts back to back. Callout text is extra and does not count towards the requested length, so the main body must still reach the target without it."
     },
     "content.defaults.callout_frequency.high": {
       "group": "Content",
-      "label": "Callout frequency ? High",
+      "label": "Callout frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "Look for good opportunities to use callouts ? aim for four to seven per subsection, varied in type and placed next to the point they support. Never stack two callouts back to back. Text inside a callout is extra and does not count towards the requested length, so the body must still reach the target without it."
+      "text": "Look actively for good opportunities to use callouts — in a standard subsection aim for four to seven, each a different type and placed next to the point they support, and never more than seven in total (including any callouts already in a draft); scale down for a short subsection, and never force them. If a draft already contains callouts, count them toward this target and do not repeat their types. Never place two callouts back to back. Callout text is extra and does not count towards the requested length, so the main body must still reach the target without it."
     },
     "spark.defaults.figure_caption": {
       "group": "Spark",
