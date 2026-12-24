@@ -43,6 +43,10 @@ export const DEFAULT_SETTINGS = {
   tone: "Informative", depth: "Intermediate", palette: "popular", overarchingPrompt: "",
   useImages: false, useWikimedia: true, usePexels: true,
   imageFrequency: "Medium", diagramFrequency: "Medium", length: "Medium",
+  // Diagram engines: Mermaid stays on by default (pre-existing behaviour);
+  // the two newer renderers are opt-in per book.
+  useDiagrams: true, useMermaid: true, useStructuredBlocks: false, useVegaLite: false,
+  useCallouts: false, calloutFrequency: "Medium",
   summarySection: true, terminologySection: false,
 };
 

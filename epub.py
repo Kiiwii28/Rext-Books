@@ -28,12 +28,14 @@ from urllib.parse import urljoin
 import requests
 from werkzeug.utils import secure_filename
 
+import callouts
 import compress
 import config
 import export as _export
 import palettes
 import pdfgen
 import store
+import structured_blocks
 
 try:
     from PIL import Image   # optional: only needed to rasterize Mermaid diagrams
@@ -46,8 +48,14 @@ _CHAPTER = re.compile(r'<section class="chapter">(.*?)</section>', re.DOTALL)
 _IMG_TAG = re.compile(r"<img\b([^>]*)/?>", re.IGNORECASE)
 _ATTR = re.compile(r'([\w:-]+)\s*=\s*"([^"]*)"')
 _LOCAL_IMG_HTML = re.compile(r'(<img\b[^>]*\bsrc=")(/assets/[^"]+)(")')
-_MERMAID_FIGURE = re.compile(
-    r'<figure class="mermaid-figure"><pre class="mermaid rendered"[^>]*>(.*?)</pre></figure>',
+_DIAGRAM_FIGURE = re.compile(
+    # vega-embed adds its own classes/attributes to the <pre> ("vega vega-embed
+    # rendered" plus role/aria/style), so match the kind and 'rendered' anywhere
+    # in the class list rather than an exact class string.
+    r'<figure class="(?P<kind>mermaid|vega)-figure">'
+    r'<pre class="(?=[^"]*\b(?P=kind)\b)(?=[^"]*\brendered\b)[^"]*"[^>]*>'
+    r'(?P<svg>.*?)</pre>'
+    r'(?P<cap><figcaption[^>]*>.*?</figcaption>)?</figure>',
     re.DOTALL,
 )
 _VIEWBOX = re.compile(r'viewBox="[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)"')
@@ -177,7 +185,8 @@ def _reserved_height(h: float, scale: float) -> float:
     return h * scale * _HEIGHT_SAFETY + _HEIGHT_PAD
 
 
-def _rasterize_all_mermaid(chapter_html: list[str], bag: "_AssetBag", lite: bool = False) -> list[str]:
+def _rasterize_all_mermaid(chapter_html: list[str], bag: "_AssetBag", lite: bool = False,
+                           kinds: tuple[str, ...] | None = None) -> list[str]:
     """Replace every pre-rendered (but still live-SVG) Mermaid figure across
     every chapter with a rasterized PNG.
 
@@ -199,13 +208,16 @@ def _rasterize_all_mermaid(chapter_html: list[str], bag: "_AssetBag", lite: bool
     scale = compress.DIAGRAM_SHOT_SCALE if lite else _MERMAID_SHOT_SCALE
     entries: list[dict] = []
     for ci, html in enumerate(chapter_html):
-        for m in _MERMAID_FIGURE.finditer(html):
-            svg = m.group(1)
+        for m in _DIAGRAM_FIGURE.finditer(html):
+            if kinds is not None and m.group("kind") not in kinds:
+                continue
+            svg = m.group("svg")
             vb = _VIEWBOX.search(svg)
             w = float(vb.group(1)) if vb else 600.0
             h = float(vb.group(2)) if vb else 300.0
             entries.append({
-                "ci": ci, "svg": svg,
+                "ci": ci, "svg": svg, "kind": m.group("kind"),
+                "cap": m.group("cap") or "",
                 "w": max(60.0, min(w, 1600.0)),
                 "h": max(40.0, min(h, 1600.0)),
             })
@@ -241,16 +253,17 @@ def _rasterize_all_mermaid(chapter_html: list[str], bag: "_AssetBag", lite: bool
             # (out_w/out_h, set in _rasterize_batch) can be taller than the
             # declared viewBox height, so use it, not e["w"]/e["h"], or the
             # <img> tag would tell the reader to squash the real pixels back
-            # down to the (wrong) size Mermaid originally reported.
+            # down to the (wrong) size the renderer originally reported.
             w = e.get("out_w", e["w"] * scale) / scale
             h = e.get("out_h", e["h"] * scale) / scale
+            alt = "Chart" if e.get("kind") == "vega" else "Diagram"
             return (
-                '<figure class="mermaid-figure">'
-                f'<img src="{e["asset"]}" alt="Diagram" width="{int(w)}" height="{int(h)}"/>'
-                "</figure>"
+                f'<figure class="{e.get("kind", "mermaid")}-figure">'
+                f'<img src="{e["asset"]}" alt="{alt}" width="{int(w)}" height="{int(h)}"/>'
+                f'{e.get("cap", "")}</figure>'
             )
 
-        out[ci] = _MERMAID_FIGURE.sub(repl, out[ci])
+        out[ci] = _DIAGRAM_FIGURE.sub(repl, out[ci])
     return out
 
 
@@ -411,6 +424,17 @@ hr {{ border: 0; border-top: 1px solid {p['muted']}66; margin: 1.6em 0; }}
 .mermaid-figure {{ margin: 1.3em 0; padding: .7em; text-align: center;
   background: {p['accent']}0d; border: 1px solid {p['accent']}3a; border-radius: 6px; }}
 .mermaid-figure svg {{ max-width: 100% !important; width: auto !important; height: auto !important; }}
+.mermaid-figure img, .vega-figure img {{ max-width: 100%; height: auto; }}
+.vega-figure {{ margin: 1.3em 0; padding: .7em; text-align: center;
+  background: {p['accent']}0d; border: 1px solid {p['accent']}3a; border-radius: 6px; }}
+.vega-figure svg {{ max-width: 100% !important; width: auto !important; height: auto !important; }}
+.vega-figure pre.vega {{ margin: 0; padding: 0; background: none; border: 0;
+  white-space: pre-wrap; overflow-wrap: break-word; font-size: .8em; color: {p['muted']}; }}
+figcaption.fig-caption {{ margin-top: .5em; font-size: .82em; color: {p['muted']};
+  text-align: center; line-height: 1.4; }}
+.structured-figure figcaption.fig-caption {{ text-align: left; }}
+{callouts.export_css(p)}
+{structured_blocks.export_css(p)}
 .fig-placeholder, .fig-placeholder-inline {{
   display: block; margin: 1em 0; padding: .8em; text-align: center;
   border: 1px dashed {p['muted']}88; border-radius: 5px;

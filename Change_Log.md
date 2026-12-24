@@ -9,6 +9,149 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 (final checks after callouts/diagrams/usage work)
+
+- Swept every Mermaid diagram type named in the prompt guide against
+  Mermaid 12.4.1 in headless Chrome: all 17 render. Found two shorthand
+  examples in `content.defaults.diagram_compact` that were invalid syntax in
+  12.4.1 (`gantt` needed an explicit start date, `gitGraph` needed a commit
+  on the feature branch + `checkout main` before merging); corrected both in
+  `prompts.defaults.json` and re-verified. Updated the last stale `10.9.1`
+  references (prompt help text and a `rendering.py` comment).
+- Re-synced the 26 changed/new files into `dist-portable/Rextbooks/` and
+  compiled the portable copy's Python files with its embedded interpreter.
+- Checked admin gating on the scratch server: anonymous `GET
+  /api/admin/usage` → 403, unlocked admin → 200, reset → all provider
+  counters 0.
+- Added `callouts-preview.html` (standalone, light/dark toggle) showing the 12
+  provisional callout types plus alias/fallback/nesting examples rendered by
+  the real pipeline and `style.css`, for sign-off against the user's Callout
+  Manager guide.
+
+## 2026-12-24 (LLM token tracking + admin Usage tab)
+
+- `config.py` — provider presets gain `stream_usage: True` (DeepSeek and
+  Gemini's OpenAI-compatible layer both accept `stream_options.include_usage`);
+  `llm_profile()` passes it through. New persisted `llmUsage` block in
+  `local_settings.json` with `record_llm_usage()` / `get_llm_usage()` /
+  `reset_llm_usage()` / `llm_usage_report()` — totals per provider, per model
+  and per day (60-day buckets), tracking calls, prompt/completion/total, cached
+  prompt and reasoning tokens. **No extra API calls** (no balance/quota
+  endpoint is ever contacted).
+- `llm.py` — `_build_payload` sends `stream_options: {"include_usage": true}`;
+  `_usage_snapshot` normalises the final chunk's usage block (DeepSeek's
+  `prompt_cache_hit_tokens`, Gemini's `prompt_tokens_details.cached_tokens`;
+  reasoning under `completion_tokens_details.reasoning_tokens`), captured
+  before the empty-choices skip. `stream_chat` records centrally (wrapped so
+  bookkeeping can never break a stream) and attaches the snapshot to `meta`.
+  Covers generate/continuation/extension rounds, Spark, prompt tests and the
+  internal image-judge/query-rewrite calls; stopped streams with no final
+  chunk simply aren't counted.
+- `app.py` — `_stream_chat_response` sums usage across rounds and includes it
+  in the SSE `done` event; new admin-only `GET /api/admin/usage` and
+  `POST /api/admin/usage/reset`.
+- UI — new admin-only **Usage** tab (`usage-panel.js`, tab markup in
+  `index.html`, wired in `main.js` / `settings-panel.js`), provider cards with
+  totals, today, last-used and a per-model table, plus Reset counters. The AI
+  dock status line appends the last generation's token count (and bulk totals);
+  Spark usage is still counted in the admin totals even though its modal closes.
+- Verified on the scratch server with real Gemini calls: usage arrived in the
+  stream (first attempt missed it because `llm_profile()` wasn't forwarding the
+  new preset flag — fixed), the `done` event carried the totals, the admin tab
+  stayed hidden until the admin bundle was unlocked and then showed the Gemini
+  totals/model breakdown, and the UI generation showed
+  `Content updated ✓ · 3,284 tokens (3,111 in / 173 out)`.
+
+## 2026-12-24 (Obsidian-style callouts — infrastructure + provisional 12 types)
+
+- New `callouts.py`: registry of 12 provisional Obsidian built-in callout types
+  with aliases, default titles, inline-SVG icons and light/dark colours;
+  `apply_callouts()` converts `> [!type] Title` + `> body` blockquotes into
+  `.callout` HTML (recursively for nested callouts; ordinary/malformed
+  blockquotes are left untouched; unknown types use the `note` style with the
+  written name as title, like Obsidian); `strip_callouts()` removes callout runs
+  for word counting; `export_css(p)` generates explicit per-type CSS for PDF and
+  EPUB. **Provisional**: to be replaced with the user's Callout Manager naming,
+  colours and usage mapping when supplied.
+- `rendering.py` integrates callouts before Markdown conversion (bodies still
+  get MathML/reflow/figures/images) and replaces icon placeholders after; new
+  `render_fragment()` is the callout-body entry point.
+- `app.py` — `_prose_word_count` strips callouts, so callout text is extra to
+  the Length target (like Summary/Terminology); `/api/ai/generate` accepts
+  `useCallouts` / `calloutFrequency`; preview endpoint accepts them too.
+- Prompt data (`prompts.defaults.json`, all `tier: "careful"` except frequency):
+  `content.rules.callouts.off/.on`, `content.defaults.callout_guide`,
+  `content.defaults.callout_frequency.low/.medium/.high`; `prompt_demo._spec`
+  entries so every one is testable; `common.refine_rule` mentions preserving
+  callout blocks.
+- Live UI: Advanced gets a "💬 Enrich with callouts" toggle + Low/Medium/High
+  frequency (off by default), dimmed/disabled while off — same pattern as
+  images; persisted in book settings; sent by single and bulk generation.
+- CSS added to `style.css` (theme-aware colour variables in light and dark),
+  `export._doc_css` and `epub._epub_css` (via `callouts.export_css`).
+- Tested with Gemini on the scratch server: a callouts-only generation produced
+  four different types, which rendered to 4 callout cards with icons in the
+  preview and export HTML; word-count stripping verified.
+
+## 2026-12-24 (Diagrams: structured blocks, Vega-Lite, Mermaid polish)
+
+- **Structured blocks** — new `structured_blocks.py` renders four fenced formats
+  to server-side HTML (no JS): ```` ```stats ```` (value/label/note cards),
+  ```` ```compare ```` (two-column left/right lists), ```` ```steps ````
+  (numbered "Title: description") and ```` ```timeline ```` (period:
+  description). Malformed fences stay as code blocks. CSS for preview + export +
+  EPUB; prompt rule/guide blocks added (`content.rules.diagram.blocks`,
+  `content.defaults.diagram_blocks`, testable in Prompts).
+- **Vega-Lite charts** — ` ```vega ` fences are validated server-side
+  (`rendering.py`: strict JSON object, size cap, rejects any `url`/`href` key),
+  wrapped as `.vega-figure`, and rendered client-side by new
+  `vega-render.js` (`vega-embed@8` from CDN, cached, themed, error/retry
+  state). Export HTML gets `_vega_script(p)`; the EPUB DOM dump resolves charts
+  to SVG and `_rasterize_all_mermaid` (generalised to match either
+  `mermaid`/`vega` figures, including an optional `figcaption`, and handling
+  vega-embed's extra `<pre>` classes) rasterizes both kinds to PNG. Prompt rule
+  + guide blocks added (guide uses the v6 `$schema`, matching Vega-Lite 6.5,
+  to avoid the v5-schema console warning). Forbidden external data is rejected
+  before it reaches the browser.
+- **Diagram controls** — Advanced now has a master "📊 Let the model add
+  diagrams" checkbox + Low/Medium/High frequency + three engine checkboxes
+  (Mermaid, Structured blocks, Vega-Lite charts); off/on dims and disables the
+  rest. Defaults: diagrams + Mermaid on, structured/Vega opt-in (`store.js`).
+  `prompts.build_messages(diagram_kinds=…)` includes only the matching rules and
+  format guides; `[]`/master-off becomes the generic "no diagrams" rule. All
+  three kind guides and rules are testable in the Prompts tab.
+- **Mermaid quick wins** — upgraded from 10.9.1 to **12.4.1** in both
+  `mermaid-render.js` and `export._mermaid_script` (tested load/render of
+  flowchart); the prompt now asks for labelled edges (`-->|verb phrase|`) and
+  optional semantic node classes `accent` / `muted` / `warn`
+  (`content.defaults.diagram_polish`). The three classes are styled by CSS
+  injected into the rendered SVG itself (computed theme colours in preview, the
+  export palette's colours in exports) so it survives EPUB rasterization —
+  verified `g.node.accent`/`g.node.muted` got the right fill/stroke in the live
+  preview.
+- **Figure captions + numbering** — a following `*Figure: …*` italic paragraph is
+  folded into the preceding Mermaid/Vega/structured `<figure>` as
+  `<figcaption class="fig-caption">Figure N: …</figcaption>` (per section, in
+  document order) by `rendering._finalize_figures`; prompt block
+  `content.defaults.figure_caption` (and `spark.defaults.figure_caption`) asks
+  the model for one after every figure. CSS in all three stylesheets.
+- **Zoom lightbox** — new `figure-zoom.js` (delegated click on rendered Mermaid
+  or Vega figures in section previews; Escape/backdrop closes; mounted in
+  `main.js`), with `.figure-lightbox` CSS and a zoom-in cursor.
+- Tested with Gemini on the scratch server, one feature at a time: callouts
+  (4 types), structured blocks (compare + stats + captions), Vega (valid bar
+  chart spec + caption), Mermaid (labelled edges + `accent`/`muted` classes +
+  caption). Preview rendered all figures (4 callouts, 1 stats card, 2 compare
+  columns, 1 bar chart, 1 flowchart, 4 captions); PDF export (8 pages) contained
+  all headings/captions/chart text; EPUB XHTML parsed as XML and had 2 rasterized
+  diagram PNGs; Markdown export kept callout + fence syntax; Pages export
+  rasterized Mermaid only; JSON bundle unchanged. UI verified in the real
+  browser: new controls visible/checked, callout toggle disables its frequency
+  chips, lightbox opens/closes, admin Usage tab unlock + totals, and a UI
+  generation reported its token count.
+
+---
+
 ## 2026-12-23 (admin keys: Prompts/Passkeys tabs gated, new Passkeys editor)
 
 **Admin is now a property of a key bundle, and the prompt/passkey tools live

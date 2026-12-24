@@ -107,7 +107,8 @@ def _rasterize_book_mermaid(book: dict, exclude_ids: set, bag: _AssetBag, lite: 
             html_path = Path(d) / "preview.html"
             html_path.write_text(html_doc, encoding="utf-8")
             dumped = pdfgen.dump_rendered_dom(html_path.as_uri())
-        out_html = _epub._rasterize_all_mermaid([dumped], bag, lite=lite)[0]
+        out_html = _epub._rasterize_all_mermaid([dumped], bag, lite=lite,
+                                                 kinds=("mermaid",))[0]
         return [m.group(1).rsplit("/", 1)[-1] for m in _RASTERIZED_MERMAID_IMG.finditer(out_html)]
     except Exception:
         return []

@@ -14,6 +14,8 @@ import { mountSettings, openIfNoKey } from "./settings-panel.js";
 import { mountPromptsPanel, ensurePromptsLoaded } from "./prompts-panel.js";
 import { mountPromptTest } from "./prompt-test.js";
 import { mountPasskeysPanel, ensurePasskeysLoaded, resetPasskeys } from "./passkeys-panel.js";
+import { mountUsagePanel, ensureUsageLoaded, resetUsagePanel } from "./usage-panel.js";
+import { mountFigureZoom } from "./figure-zoom.js";
 import { mountTour } from "./tour.js";
 import {
   mountBookPicker, setBooks as setPickerBooks, setValue as setPickerValue,
@@ -49,7 +51,13 @@ const dockEls = {
   depths: $("ai-depths"),
   refineRow: $("ai-refine-row"),
   contentOptions: $("ai-content-options"),
+  diagramsBlock: $("ai-diagrams-block"),
+  useDiagrams: $("ai-use-diagrams"),
+  diagramOptions: $("ai-diagram-options"),
   diagramFreq: $("ai-diagram-freq"),
+  kindMermaid: $("ai-kind-mermaid"),
+  kindBlocks: $("ai-kind-blocks"),
+  kindVega: $("ai-kind-vega"),
   length: $("ai-length"),
   summaryRow: $("ai-summary-row"),
   summarySection: $("ai-summary-section"),
@@ -63,6 +71,10 @@ const dockEls = {
   imageSources: $("ai-image-sources"),
   srcWikimedia: $("ai-src-wikimedia"),
   srcPexels: $("ai-src-pexels"),
+  calloutsBlock: $("ai-callouts-block"),
+  useCallouts: $("ai-use-callouts"),
+  calloutOptions: $("ai-callout-options"),
+  calloutFreq: $("ai-callout-freq"),
   subModeRow: $("ai-submode-row"),
   addContextBtn: $("btn-add-context"),
   contextAllBtn: $("btn-context-all"),
@@ -226,7 +238,15 @@ const passkeysEls = {
   warnings: $("passkeys-warnings"),
 };
 
+const usageEls = {
+  summary: $("usage-summary"),
+  providers: $("usage-providers"),
+  resetBtn: $("usage-reset"),
+  status: $("usage-status"),
+};
+
 mountTree(els.tree, { onSelect: (id) => store.select(id) });
+mountFigureZoom();
 mountDock(dockEls);
 mountExport(exportEls);
 mountSpark(sparkEls);
@@ -236,10 +256,11 @@ mountSettings(settingsEls, {
   onTab: (tab) => {
     if (tab === "prompts") ensurePromptsLoaded();
     if (tab === "passkeys") ensurePasskeysLoaded();
+    if (tab === "usage") ensureUsageLoaded();
   },
-  // Locking (or unlocking a non-admin passkey) drops admin rights — forget the
-  // keys the Passkeys editor had loaded rather than leaving them on screen.
-  onAdminLost: () => resetPasskeys(),
+  // Locking (or unlocking a non-admin passkey) drops admin rights — forget
+  // what the admin-only panels had loaded rather than leaving it on screen.
+  onAdminLost: () => { resetPasskeys(); resetUsagePanel(); },
 });
 mountMobileView({
   workspace: document.querySelector(".workspace"),
@@ -252,6 +273,7 @@ mountMobileView({
 mountPromptsPanel(promptsEls);
 mountPromptTest(promptTestEls);
 mountPasskeysPanel(passkeysEls);
+mountUsagePanel(usageEls);
 mountTour($("btn-tutorial"));
 
 els.tree.addEventListener("click", (e) => {

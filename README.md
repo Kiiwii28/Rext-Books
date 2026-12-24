@@ -57,9 +57,10 @@ including any later prompt fixes — and **Reset all** clears every override. Th
 groups are sub-tabs (Content, Tone & depth, Outline & subheadings, …), and the
 panel's *Preview* builds the exact system/user messages for a chosen mode, tone,
 depth and length, so you can see what the model will actually be told. Blocks
-marked ⚠ are parsed by the app (numbered-list output, Mermaid fences,
-`image-search` blocks, the Spark title line, the image judge's one-word
-verdict) — editing those can silently break that feature. The golden file is
+marked ⚠ are parsed by the app (numbered-list output, Mermaid/Vega fences,
+structured-block fences, callout syntax, `image-search` blocks, the Spark
+title line, the image judge's one-word verdict) — editing those can silently
+break that feature. The golden file is
 read at startup, so editing it by hand needs a server restart; overrides do not.
 
 **Test a prompt before saving it.** Most prose-style blocks carry a **🧪 Test**
@@ -153,13 +154,26 @@ Open <http://127.0.0.1:5000>.
   Socratic Questioning, Temporal Dimension, Scale Shifting, Metaphor Mapping, Missing
   Node Detection, What If?, Connections Map). Edit the default prompt and generate —
   a new synthesised subheading + section is inserted next to your current selection.
-- **Diagrams** — content generation is told to add a **Mermaid** code block
-  (```mermaid …```) where a flow / hierarchy / sequence helps. It renders to SVG in
-  the app, the editor preview, and the PDF — centred in a translucent figure that
-  picks up the book's palette. Needs a CDN (mermaid.js); offline it falls back to
-  showing the diagram source. Diagrams are prompted to stay compact (≤~10 nodes,
-  left-to-right for long chains) and are height-capped on render so a big diagram
-  can't overflow a PDF page.
+- **Diagrams** — in Advanced, a master toggle plus **frequency** (Low / Medium /
+  High) and three engine checkboxes: **Mermaid** (flow / hierarchy / sequence
+  diagrams), **Structured blocks** (server-rendered `stats`, `compare`, `steps`
+  and `timeline` cards — no JavaScript needed), and **Vega-Lite charts** (`vega`
+  JSON fences rendered to SVG in the app and PDF, rasterized in EPUB). Every
+  diagram/chart/structured block can carry one italic caption line
+  (`*Figure: …*`), which the app folds into a numbered figure caption; clicking a
+  rendered diagram/chart in the preview opens a zoom lightbox. Mermaid is loaded
+  from a CDN (offline it shows the source) and is prompted to stay compact (≤~10
+  nodes) with labelled arrows and optional `accent` / `muted` / `warn` node
+  classes; figures are height-capped so a tall one can't overflow a PDF page.
+- **Callouts** — an opt-in toggle in Advanced with its own frequency (Low / Medium
+  / High), written by the model as Obsidian-style blockquotes (`> [!tip] Title` +
+  `> body`). The app renders them as coloured cards with icons in the preview,
+  PDF and EPUB, and an unknown/invented type falls back harmlessly to the `note`
+  style (anything malformed remains an ordinary blockquote). Markdown export
+  keeps the raw syntax, so the same callouts render with your Obsidian Callout
+  Manager setup. Callout text does not count toward the Length word target.
+  The 12-type registry lives in `callouts.py` and `prompts.defaults.json`; it is
+  provisional pending the user's Callout Manager mapping.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
   or add a link. Files are stored under `books/assets/<bookId>/`.
 - **Books are private to your browser** — every book is stamped with an id kept in
@@ -213,10 +227,15 @@ Open <http://127.0.0.1:5000>.
   Render notes for the JSON shape and a passcode generator.
 - **Admin keys** — add `"admin": true` to a bundle and it becomes an admin key.
   Unlocking that passcode in Settings is the only thing that reveals the
-  **Prompts** and **Passkeys** tabs; without one they don't exist, and the server
-  returns 403 on the prompt/admin endpoints regardless of what the UI asks for.
-  (With no key bundles configured at all — a plain local install — everything is
-  allowed, since there's no admin to distinguish.) The **Passkeys** tab is a
+  **Prompts**, **Passkeys** and **Usage** tabs; without one they don't exist, and
+  the server returns 403 on the prompt/admin endpoints regardless of what the UI
+  asks for. (With no key bundles configured at all — a plain local install —
+  everything is allowed, since there's no admin to distinguish.) **Usage** shows
+  the LLM token totals (prompt/completion/cached/reasoning, per provider and
+  model, with a daily today figure) recorded only from the usage block DeepSeek
+  and Gemini already include in their normal replies — opening the tab makes no
+  API calls. A stopped stream that never received its final chunk isn't counted.
+  The **Passkeys** tab is a
   visual editor for the key bundles: pick one from the dropdown, change its
   label/passcode, provider keys and Pexels key, tick exactly which models it may
   use (a checkbox tree per provider: leave a provider unticked to allow all its
@@ -357,12 +376,14 @@ time there's no key configured at all.
 | `deepseek.py` | Deprecated alias for `llm.py` |
 | `prompts.py` | Prompt assembly (RULES vs overridable DEFAULTS), tone/depth, refine, context, templates — the text itself comes from `prompts.defaults.json` |
 | `prompt_store.py` | Loads the golden prompt text + sparse user overrides; reset/save for Settings → Prompts |
-| `prompt_demo.py` | Fixed sample request per testable prompt block (for the 🧪 Test dialog) |
-| `prompts.defaults.json` | **Golden source of truth** for every prompt string the app sends |
-| `prompts.local.json` | Your edits from Settings → Prompts (gitignored, created on first save) |
-| `sparks.py` | The ten Spark modes + `build_spark_messages` |
-| `store.py` | Book JSON persistence, per-book asset folders, versioned snapshots, import |
-| `rendering.py` | Shared Markdown → HTML (turns ```mermaid fences into figures) |
+| `prompt_demo.py` | Fixed sample request pMermaid/Vega fences, structured blocks, callouts, captions, math) |
+| `callouts.py` | Obsidian-style callout registry, Markdown → callout HTML, word-count stripping, export CSS |
+| `structured_blocks.py` | Server-rendered `stats` / `compare` / `steps` / `timeline` blocks + export CSS |
+| `images.py` | Validate + store section images (magic-byte sniff, size caps) |
+| `palettes.py` | The 15 export colour palettes |
+| `export.py` | `book_to_markdown` / `book_to_html` / `book_to_pdf` (recursive, any depth) |
+| `bundle.py` | `book_to_bundle` — the JSON export's `.zip` (book JSON + `Images/`), and the unpack/rebind side the import route uses |
+| `epub.py` | `book_to_epub` — nav.xhtml + toc.ncx, embedded images, rasterized Mermaid/Vega diagrams
 | `images.py` | Validate + store section images (magic-byte sniff, size caps) |
 | `palettes.py` | The 15 export colour palettes |
 | `export.py` | `book_to_markdown` / `book_to_html` / `book_to_pdf` (recursive, any depth) |
@@ -377,7 +398,10 @@ Books are `books/<id>.json`. The browser owns the tree and PUTs the whole book
 
 ### Frontend (`static/`, no build step — native ES modules)
 
-| File | Role |
+| Filevega-render.js` | lazy-loads vega-embed, renders `pre.vega` charts to SVG, themed + cached |
+| `js/figure-zoom.js` | click-to-zoom lightbox for rendered diagrams/charts in the preview |
+| `js/usage-panel.js` | admin Usage tab — recorded LLM token totals (no external calls) |
+| `js/ | Role |
 | --- | --- |
 | `js/api.js` | fetch wrappers, SSE reader, image upload, export hrefs |
 | `js/store.js` | in-memory tree, mutations, settings, serialized autosave, pub/sub |

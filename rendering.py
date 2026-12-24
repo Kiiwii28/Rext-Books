@@ -13,9 +13,13 @@ big broken/grey box.
 from __future__ import annotations
 
 import html as _html
+import json
 import re
 
 import markdown
+
+import callouts
+import structured_blocks
 
 MD_EXTENSIONS = [
     "fenced_code", "tables", "attr_list", "def_list", "abbr",
@@ -61,7 +65,7 @@ _MAYBE_MERMAID_FENCE = re.compile(
 # browser sees it. This also repairs diagrams already saved to a book, and the
 # exports, because it runs on every render pass.
 #
-# Verified against mermaid@10.9.1 (the version the client loads): in a
+# Verified against mermaid@10.9.1 and kept for the current 12.4.1: in a
 # sequenceDiagram "->" and "-->" are accepted, but "->-" is not; in flowchart /
 # graph / stateDiagram / classDiagram a bare "->" is a parse error while "-->"
 # is valid.
@@ -328,23 +332,145 @@ def _reflow_inline_lists(text: str) -> str:
     return "".join(out)
 
 
-def render_markdown(text: str) -> str:
+# --------------------------------------------------------------------------- #
+#  Vega-Lite chart fences                                                    #
+# --------------------------------------------------------------------------- #
+#
+# A ```vega fence holds one JSON Vega-Lite specification. The app renders it
+# to SVG client-side (and in headless Chrome for exports), same split as
+# Mermaid. The server only checks that the fence is a real JSON object with no
+# network-loading keys (data is inline `values` only) — a malformed spec is
+# left as a normal code block rather than handed to the browser to execute.
+
+_VEGA = re.compile(
+    r'<pre><code class="language-(?:vega|vega-lite)">(.*?)</code></pre>',
+    re.DOTALL,
+)
+_VEGA_FORBIDDEN_KEYS = {"url", "href", "loader"}
+
+
+def _clean_vega_spec(escaped_body: str) -> str | None:
+    raw = _html.unescape(escaped_body or "").strip()
+    if not raw or len(raw) > 200_000:
+        return None
+    try:
+        spec = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(spec, dict):
+        return None
+
+    def forbidden(value) -> bool:
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if str(k).strip().lower() in _VEGA_FORBIDDEN_KEYS:
+                    return True
+                if forbidden(v):
+                    return True
+        elif isinstance(value, list):
+            return any(forbidden(v) for v in value)
+        return False
+
+    if forbidden(spec):
+        return None
+    return raw
+
+
+def _vega_repl(m: re.Match) -> str:
+    raw = _clean_vega_spec(m.group(1))
+    if raw is None:
+        return m.group(0)          # leave the source as a visible code block
+    return (f'<figure class="vega-figure"><pre class="vega">'
+            f'{_html.escape(raw, quote=False)}</pre></figure>')
+
+
+# --------------------------------------------------------------------------- #
+#  Callout icon spans + figure captions                                      #
+# --------------------------------------------------------------------------- #
+
+_CALLOUT_ICON_SPAN = re.compile(
+    r'<span class="callout-icon" data-icon="([a-z0-9_-]+)"></span>'
+)
+
+# The model is asked to put one italic line immediately after a diagram,
+# chart or structured block: `*Figure: short caption*`. Here that paragraph is
+# folded into the preceding figure as a numbered <figcaption> (numbering is
+# per rendered section, in document order). Only the explicitly-recognised
+# figure classes are eligible; a plain italic paragraph anywhere else is
+# untouched. The (?!</figure>) guard stops a match from spanning across two
+# separate figures when the first one has no caption.
+_CAPTION_FIG = (
+    r'(?P<fig><figure class="(?:mermaid-figure|vega-figure|structured-figure[^"]*)"[^>]*>'
+    r'(?:(?!</figure>).)*?</figure>)\s*'
+)
+_FIG_CAPTION_INLINE = re.compile(
+    _CAPTION_FIG + r'<p><em>\s*Figure\s*:\s*(?P<cap>.*?)</em></p>',
+    re.DOTALL | re.IGNORECASE,
+)
+_FIG_CAPTION_SPLIT = re.compile(
+    _CAPTION_FIG + r'<p><em>\s*Figure\s*:?\s*</em>\s*(?P<cap>.*?)</p>',
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _finalize_figures(html: str) -> str:
+    counter = 0
+
+    def add(fig: str, caption: str) -> str:
+        nonlocal counter
+        counter += 1
+        cap = (caption or "").strip()
+        inner = f'<figcaption class="fig-caption">Figure {counter}: {cap}</figcaption>'
+        return fig[: -len("</figure>")] + inner + "</figure>"
+
+    html = _FIG_CAPTION_INLINE.sub(lambda m: add(m.group("fig"), m.group("cap")), html)
+    html = _FIG_CAPTION_SPLIT.sub(lambda m: add(m.group("fig"), m.group("cap")), html)
+    return html
+
+
+def _markdown_to_html(text: str) -> str:
     md = markdown.Markdown(extensions=MD_EXTENSIONS, output_format="html5")
     # Python-Markdown's default escapable set doesn't include "$" — the model
     # sometimes writes "\$42" (a habit from contexts where "$" starts inline
     # math), which without this just passes the literal backslash straight
     # through into the rendered page instead of being consumed as an escape.
     md.ESCAPED_CHARS.append("$")
+    return md.convert(text or "")
+
+
+def render_fragment(text: str) -> str:
+    """Markdown → HTML for an already-isolated fragment (a callout body).
+
+    Runs the same math/list pre-passes and Markdown extensions as a full
+    section, without re-entering callout detection — nested callouts are
+    converted by ``callouts.apply_callouts`` before this is called. The
+    outer render_markdown pass still runs the Mermaid/Vega/image/figure
+    post-processors over the resulting HTML, so figures inside a callout
+    render exactly like figures outside one."""
+    text = _render_math(text or "")
+    text = _reflow_inline_lists(text)
+    return _markdown_to_html(text)
+
+
+def render_markdown(text: str) -> str:
     text = strip_unresolved_image_placeholders(text)
     text = _render_math(text)
     text = _reflow_inline_lists(text)
-    html = md.convert(text or "")
+    text = callouts.apply_callouts(text)
+    html = _markdown_to_html(text)
+    html = structured_blocks.replace_blocks(html)
     html = _MERMAID.sub(
         r'<figure class="mermaid-figure"><pre class="mermaid">\1</pre></figure>',
         html,
     )
     html = _relabel_diagram_fences(html)
     html = _repair_mermaid_blocks(html)
+    html = _VEGA.sub(_vega_repl, html)
+    html = _CALLOUT_ICON_SPAN.sub(
+        lambda m: ('<span class="callout-icon" aria-hidden="true">'
+                   f'{callouts.icon_svg(m.group(1))}</span>'),
+        html,
+    )
     # Wrap an image+caption paragraph into one <figure> BEFORE checking for a
     # broken/placeholder src — reversed, a broken image gets swapped for its
     # own <figure class="fig-placeholder"> first, which no longer matches
@@ -353,4 +479,5 @@ def render_markdown(text: str) -> str:
     # paragraph below the placeholder box instead of attached to it.
     html = _IMG_ONLY_P.sub(_wrap_image_figure, html)
     html = _IMG_TAG.sub(lambda m: _fix_image(m.group(0)), html)
+    html = _finalize_figures(html)
     return html

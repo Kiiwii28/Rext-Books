@@ -1,7 +1,7 @@
 // Render <pre class="mermaid"> blocks to SVG, themed to match the app.
 // Mermaid is loaded lazily from a CDN the first time a diagram appears.
 
-const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/+esm";
+const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/+esm";
 
 let mermaid = null;
 let loading = null;
@@ -25,6 +25,8 @@ function themeVars() {
   const soft = g("--ink-soft", "#6b6a66");
   const accent = g("--accent", "#4b3f8f");
   return {
+    accent, ink, soft,
+    warn: g("--callout-warning", "#c2410c"),
     fontFamily: '"Inter", -apple-system, "Segoe UI", system-ui, sans-serif',
     fontSize: "13px",
     primaryColor: accent + "1f",
@@ -46,6 +48,32 @@ function themeVars() {
     noteBkgColor: accent + "14",
     noteBorderColor: accent + "55",
   };
+}
+
+/** The diagram prompt lets the model tag nodes with class accent / muted / warn.
+ *  Mermaid keeps those classes on the node <g>, but its own generated styles
+ *  win for the shape fill — so the styling is injected into the SVG itself
+ *  (self-contained: survives the EPUB rasterizer copying the SVG into a
+ *  standalone screenshot page). */
+function semanticCss(v) {
+  const shapes = (cls) =>
+    `.node.${cls} rect, .node.${cls} polygon, .node.${cls} circle, .node.${cls} ellipse`;
+  const label = (cls) =>
+    `.node.${cls} .nodeLabel, .node.${cls} text`;
+  return [
+    `${shapes("accent")} { fill: ${v.accent}30 !important; stroke: ${v.accent} !important; }`,
+    `${label("accent")} { color: ${v.ink} !important; fill: ${v.ink} !important; }`,
+    `${shapes("muted")} { fill: ${v.soft}1f !important; stroke: ${v.soft} !important; }`,
+    `${label("muted")} { color: ${v.ink} !important; fill: ${v.ink} !important; }`,
+    `${shapes("warn")} { fill: ${v.warn}30 !important; stroke: ${v.warn} !important; }`,
+    `${label("warn")} { color: ${v.ink} !important; fill: ${v.ink} !important; }`,
+  ].join("\n");
+}
+
+function injectSvgCss(svg, css) {
+  const i = svg.indexOf(">");
+  if (i < 0) return svg;
+  return svg.slice(0, i + 1) + `<style>${css}</style>` + svg.slice(i + 1);
 }
 
 async function ensureMermaid() {
@@ -121,8 +149,9 @@ export async function renderMermaidIn(root) {
     await enqueue(async () => {
       try {
         const { svg } = await mm.render(`mmd-${Date.now()}-${idc++}`, code);
-        svgCache.set(code, svg);
-        pre.innerHTML = svg;
+        const styled = injectSvgCss(svg, semanticCss(themeVars()));
+        svgCache.set(code, styled);
+        pre.innerHTML = styled;
         pre.classList.add("rendered");
         pre.classList.remove("mermaid-error");
         fitSvg(pre);

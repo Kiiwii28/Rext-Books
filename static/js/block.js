@@ -5,6 +5,7 @@ import * as store from "./store.js";
 import { renderMarkdown, uploadImage, searchImages } from "./api.js";
 import { setEditLock } from "./tree.js";
 import { renderMermaidIn } from "./mermaid-render.js";
+import { renderVegaIn } from "./vega-render.js";
 import { applyMarkdownAction } from "./md-toolbar.js";
 
 const TYPE_LABEL = { heading: "Heading", subheading: "Subheading", section: "Section" };
@@ -92,6 +93,7 @@ async function renderInto(el, text, { mermaid = true } = {}) {
   }
   watchImages(el);
   if (mermaid && el.querySelector("pre.mermaid")) renderMermaidIn(el);
+  if (mermaid && el.querySelector("pre.vega")) renderVegaIn(el);
 }
 
 export function createBlock(node, { selectedId, onChange, context }) {

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rextbooks — callout preview</title>
+<link rel="stylesheet" href="static/css/style.css">
+<style>
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
+  .preview-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    flex-wrap: wrap; max-width: 780px; margin: 0 auto; padding: 28px 24px 0; }
+  .preview-toolbar h1 { font-size: 20px; margin: 0; }
+  .preview-toolbar p { margin: 6px 0 0; color: var(--ink-soft); font-size: 13px; max-width: 560px; }
+  .preview-toolbar button { border: 1px solid var(--line-strong); background: var(--glass-solid);
+    color: var(--ink); border-radius: 9px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .preview-wrap { max-width: 780px; margin: 0 auto; padding: 24px 24px 80px; }
+  .preview-wrap h2 { font-size: 16px; margin: 30px 0 10px; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+<div class="preview-toolbar">
+  <div>
+    <h1>Obsidian-style callouts — provisional preview</h1>
+    <p>12 built-in types, rendered by the app's real <code>rendering.render_markdown()</code> pipeline with the current <code>style.css</code>. Colours and icons are placeholders pending your Callout Manager guide.</p>
+  </div>
+  <button id="theme-toggle" type="button">Dark mode</button>
+</div>
+<main class="markdown-body preview-wrap">
+<h2 id="the-twelve-callout-types">The twelve callout types</h2>
+<div class="callout callout-note" data-callout="note">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>Note</div>
+<div class="callout-body">
+<p>A general note for context that doesn't fit anywhere else.</p>
+</div>
+</div>
+
+<div class="callout callout-abstract" data-callout="abstract">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M8 12h8"/><path d="M8 16h5"/></svg></span>Abstract</div>
+<div class="callout-body">
+<p>A short summary of the longer discussion that follows.</p>
+</div>
+</div>
+
+<div class="callout callout-info" data-callout="info">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></span>Info</div>
+<div class="callout-body">
+<p>Background information or an additional detail worth knowing.</p>
+</div>
+</div>
+
+<div class="callout callout-tip" data-callout="tip">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22c4 0 7-2.7 7-6.7 0-2.8-1.8-4.8-3.5-6.6C14 7.2 13 5.4 13 3c-3 2-4.2 5-3 8.3-1.2-.4-2.1-1.3-2.6-2.6C6 10.6 5 13 5 15.3 5 19.3 8 22 12 22Z"/></svg></span>Tip</div>
+<div class="callout-body">
+<p>A practical suggestion that makes the task easier.</p>
+</div>
+</div>
+
+<div class="callout callout-success" data-callout="success">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span>Success</div>
+<div class="callout-body">
+<p>Something that worked, passed, or is confirmed.</p>
+</div>
+</div>
+
+<div class="callout callout-question" data-callout="question">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 0 1 5.6 1c0 2-2.8 2.5-2.8 4"/><path d="M12 17.2h.01"/></svg></span>Question</div>
+<div class="callout-body">
+<p>An open question, FAQ item, or point to check.</p>
+</div>
+</div>
+
+<div class="callout callout-warning" data-callout="warning">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.3 3.6 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>Warning</div>
+<div class="callout-body">
+<p>Something to watch out for, short of a hard failure.</p>
+</div>
+</div>
+
+<div class="callout callout-failure" data-callout="failure">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg></span>Failure</div>
+<div class="callout-body">
+<p>Something that failed, is missing, or does not work.</p>
+</div>
+</div>
+
+<div class="callout callout-danger" data-callout="danger">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></span>Danger</div>
+<div class="callout-body">
+<p>A serious risk or destructive step to avoid.</p>
+</div>
+</div>
+
+<div class="callout callout-bug" data-callout="bug">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="8" y="7" width="8" height="12" rx="4"/><path d="M12 7V4"/><path d="M9 4 7 2"/><path d="M15 4l2-2"/><path d="M4 13h4"/><path d="M16 13h4"/><path d="M5 9l3 2"/><path d="M19 9l-3 2"/><path d="M5 18l3-2"/><path d="M19 18l-3-2"/></svg></span>Bug</div>
+<div class="callout-body">
+<p>A known defect or unexpected behaviour.</p>
+</div>
+</div>
+
+<div class="callout callout-example" data-callout="example">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></span>Example</div>
+<div class="callout-body">
+<p>A concrete example that illustrates the idea.</p>
+</div>
+</div>
+
+<div class="callout callout-quote" data-callout="quote">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 7h4v4H7z"/><path d="M13 7h4v4h-4z"/><path d="M7 11c0 3 2 5 4 6"/><path d="M13 11c0 3 2 5 4 6"/></svg></span>Quote</div>
+<div class="callout-body">
+<p>A quotation or citation from another source.</p>
+</div>
+</div>
+
+<h2 id="fallback-aliases-and-nesting">Fallback, aliases and nesting</h2>
+<p>An unknown type falls back to the <code>note</code> style with the written name as its title (like Obsidian):</p>
+<div class="callout callout-note" data-callout="note">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>Custom Thing</div>
+<div class="callout-body">
+<p>This renders using the <strong>note</strong> styling.</p>
+</div>
+</div>
+
+<p>Aliases resolve to their canonical type — <code>[!hint]</code> renders as a Tip, <code>[!error]</code> as Danger:</p>
+<div class="callout callout-tip" data-callout="tip">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22c4 0 7-2.7 7-6.7 0-2.8-1.8-4.8-3.5-6.6C14 7.2 13 5.4 13 3c-3 2-4.2 5-3 8.3-1.2-.4-2.1-1.3-2.6-2.6C6 10.6 5 13 5 15.3 5 19.3 8 22 12 22Z"/></svg></span>Alias: hint</div>
+<div class="callout-body">
+<p>Rendered as a <strong>Tip</strong>.</p>
+</div>
+</div>
+
+<div class="callout callout-danger" data-callout="danger">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></span>Alias: error</div>
+<div class="callout-body">
+<p>Rendered as <strong>Danger</strong>.</p>
+</div>
+</div>
+
+<p>Callouts can nest:</p>
+<div class="callout callout-example" data-callout="example">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg></span>Outer callout</div>
+<div class="callout-body">
+<p>An example containing a nested warning:</p>
+<div class="callout callout-warning" data-callout="warning">
+<div class="callout-title"><span class="callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.3 3.6 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>Nested warning</div>
+<div class="callout-body">
+<p>Watch this detail closely.</p>
+</div>
+</div>
+</div>
+</div>
+</main>
+<script>
+  const root = document.documentElement, btn = document.getElementById('theme-toggle');
+  btn.addEventListener('click', () => {
+    const dark = root.dataset.theme !== 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    btn.textContent = dark ? 'Light mode' : 'Dark mode';
+  });
+</script>
+</body>
+</html>

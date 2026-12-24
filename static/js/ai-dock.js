@@ -48,6 +48,25 @@ export function mountDock(refs) {
   buildChips(els.diagramFreq, FREQUENCIES, "diagramFrequency");
   buildChips(els.length, FREQUENCIES, "length");
   buildChips(els.imageFreq, FREQUENCIES, "imageFrequency");
+  buildChips(els.calloutFreq, FREQUENCIES, "calloutFrequency");
+
+  els.useDiagrams.addEventListener("change", () => {
+    store.setSetting("useDiagrams", els.useDiagrams.checked);
+    syncDiagramsEnabled();
+  });
+  els.kindMermaid.addEventListener("change", () => {
+    store.setSetting("useMermaid", els.kindMermaid.checked);
+  });
+  els.kindBlocks.addEventListener("change", () => {
+    store.setSetting("useStructuredBlocks", els.kindBlocks.checked);
+  });
+  els.kindVega.addEventListener("change", () => {
+    store.setSetting("useVegaLite", els.kindVega.checked);
+  });
+  els.useCallouts.addEventListener("change", () => {
+    store.setSetting("useCallouts", els.useCallouts.checked);
+    syncCalloutEnabled();
+  });
 
   els.useImages.addEventListener("change", () => {
     store.setSetting("useImages", els.useImages.checked);
@@ -159,6 +178,23 @@ function syncImageSourcesEnabled() {
   els.imageFreq.querySelectorAll(".chip").forEach((c) => { c.disabled = !on; });
 }
 
+/** Same treatment for diagrams: frequency + engine checkboxes dim while the
+ *  master diagram toggle is off. */
+function syncDiagramsEnabled() {
+  const on = els.useDiagrams.checked;
+  els.diagramOptions.classList.toggle("is-disabled", !on);
+  els.kindMermaid.disabled = !on;
+  els.kindBlocks.disabled = !on;
+  els.kindVega.disabled = !on;
+  els.diagramFreq.querySelectorAll(".chip").forEach((c) => { c.disabled = !on; });
+}
+
+function syncCalloutEnabled() {
+  const on = els.useCallouts.checked;
+  els.calloutOptions.classList.toggle("is-disabled", !on);
+  els.calloutFreq.querySelectorAll(".chip").forEach((c) => { c.disabled = !on; });
+}
+
 function buildChips(container, values, settingKey) {
   container.innerHTML = "";
   for (const v of values) {
@@ -225,7 +261,12 @@ export function updateDock(state) {
   els.refineRow.hidden = !(mode === "content" && sectionHasContent());
 
   els.contentOptions.hidden = mode !== "content";
+  els.useDiagrams.checked = store.getSetting("useDiagrams") !== false;
+  els.kindMermaid.checked = store.getSetting("useMermaid") !== false;
+  els.kindBlocks.checked = !!store.getSetting("useStructuredBlocks");
+  els.kindVega.checked = !!store.getSetting("useVegaLite");
   syncChips(els.diagramFreq, store.getSetting("diagramFrequency"));
+  syncDiagramsEnabled();
   syncChips(els.length, store.getSetting("length"));
   els.summarySection.checked = store.getSetting("summarySection") !== false;
   els.terminologySection.checked = !!store.getSetting("terminologySection");
@@ -236,6 +277,11 @@ export function updateDock(state) {
   els.srcWikimedia.checked = store.getSetting("useWikimedia") !== false;
   els.srcPexels.checked = store.getSetting("usePexels") !== false;
   syncImageSourcesEnabled();
+
+  els.calloutsBlock.hidden = mode !== "content";
+  els.useCallouts.checked = !!store.getSetting("useCallouts");
+  syncChips(els.calloutFreq, store.getSetting("calloutFrequency"));
+  syncCalloutEnabled();
 
   els.subModeRow.hidden = !onSubheading;
   els.subModeRow.querySelectorAll(".seg-btn")
@@ -302,6 +348,7 @@ function applyBulkView(state) {
   els.refineRow.hidden = true;
   els.contentOptions.hidden = bmode !== "content";
   els.imagesBlock.hidden = bmode !== "content";
+  els.calloutsBlock.hidden = bmode !== "content";
   els.countRow.hidden = bmode !== "subheadings";
   if (bmode === "subheadings") els.countRow.querySelector("span").textContent = "Subheadings per block";
 
@@ -457,6 +504,16 @@ function setStatus(msg, kind = "") {
   els.status.className = `ai-status ${kind}`;
 }
 
+/** The provider-reported token usage for this generation (if it arrived) as a
+ *  short suffix for the status line. The detailed breakdown lives in the
+ *  admin Usage tab; here it's just a quiet cost signal. */
+function usageNote(usage) {
+  const total = Number(usage?.total_tokens || 0);
+  if (!total) return "";
+  const fmt = (x) => Number(x || 0).toLocaleString();
+  return ` · ${fmt(total)} tokens (${fmt(usage.prompt_tokens)} in / ${fmt(usage.completion_tokens)} out)`;
+}
+
 async function run() {
   const book = store.getBook();
   if (!book || ctrl) return;
@@ -482,6 +539,12 @@ async function run() {
     usePexels: store.getSetting("usePexels"),
     imageFrequency: store.getSetting("imageFrequency"),
     diagramFrequency: store.getSetting("diagramFrequency"),
+    useDiagrams: store.getSetting("useDiagrams") !== false,
+    useMermaid: store.getSetting("useMermaid") !== false,
+    useStructuredBlocks: !!store.getSetting("useStructuredBlocks"),
+    useVegaLite: !!store.getSetting("useVegaLite"),
+    useCallouts: current.mode === "content" && !!store.getSetting("useCallouts"),
+    calloutFrequency: store.getSetting("calloutFrequency"),
     length: store.getSetting("length"),
     summarySection: store.getSetting("summarySection"),
     terminologySection: store.getSetting("terminologySection"),
@@ -540,8 +603,9 @@ async function run() {
           // perfectly good image as broken.
           if (full !== lastRendered) renderSection(sectionId, full);
         }
+        const note = usageNote(info?.usage);
         if (!full.trim()) {
-          setStatus("The model returned nothing.", "err");
+          setStatus("The model returned nothing." + note, "err");
         } else if (info?.truncated) {
           // The server already asked the model to continue (see
           // MAX_CONTINUATIONS in app.py) and it still stopped mid-thought —
@@ -549,11 +613,11 @@ async function run() {
           // text ends mid-sentence and must not be reported as a clean success.
           setStatus(
             "Content saved, but the reply stopped before it finished — the ending may " +
-            "be missing. Try generating again, or a shorter Length setting.",
+            "be missing. Try generating again, or a shorter Length setting." + note,
             "err",
           );
         } else {
-          setStatus("Content updated ✓", "ok");
+          setStatus("Content updated ✓" + note, "ok");
         }
       } else {
         const titles = parseList(full);
@@ -563,9 +627,9 @@ async function run() {
           store.appendChildren(current.targetId, "subheading", titles);
         }
         setStatus(
-          titles.length
+          (titles.length
             ? `Added ${titles.length} ${current.mode === "outline" ? "headings" : "subheadings"} ✓`
-            : "No list items found in the response.",
+            : "No list items found in the response.") + usageNote(info?.usage),
           titles.length ? "ok" : "err",
         );
         els.stream.hidden = true;
@@ -620,12 +684,12 @@ function streamOnce(payload, mode, targetId) {
           const titles = parseList(full);
           if (titles.length) store.appendChildren(targetId, "subheading", titles);
         }
-        resolve({ text: full, truncated: !!info?.truncated });
+        resolve({ text: full, truncated: !!info?.truncated, usage: info?.usage || null });
       },
       onError: (msg) => reject(new Error(msg)),
     });
     ctrl = c;
-    c.signal.addEventListener("abort", () => resolve({ text: "", truncated: false }), { once: true });
+    c.signal.addEventListener("abort", () => resolve({ text: "", truncated: false, usage: null }), { once: true });
   });
 }
 
@@ -657,6 +721,7 @@ async function runBulk() {
 
   let done = 0;
   let cutShort = 0;
+  let bulkTokens = 0;
   for (let i = 0; i < ids.length && bulkRunning; i++) {
     const hit = store.findNode(ids[i]);
     if (!hit) continue;
@@ -674,7 +739,7 @@ async function runBulk() {
     await store.flush();
 
     try {
-      const { text: full, truncated } = await streamOnce(
+      const { text: full, truncated, usage } = await streamOnce(
         { mode, bookId: book.id, nodeId: targetId, count, prompt,
           tone, depth, refine: false, contextIds,
           useImages: mode === "content" && store.getSetting("useImages"),
@@ -682,12 +747,19 @@ async function runBulk() {
           usePexels: store.getSetting("usePexels"),
           imageFrequency: store.getSetting("imageFrequency"),
           diagramFrequency: store.getSetting("diagramFrequency"),
+          useDiagrams: store.getSetting("useDiagrams") !== false,
+          useMermaid: store.getSetting("useMermaid") !== false,
+          useStructuredBlocks: !!store.getSetting("useStructuredBlocks"),
+          useVegaLite: !!store.getSetting("useVegaLite"),
+          useCallouts: mode === "content" && !!store.getSetting("useCallouts"),
+          calloutFrequency: store.getSetting("calloutFrequency"),
           length: store.getSetting("length"),
           summarySection: store.getSetting("summarySection"),
           terminologySection: store.getSetting("terminologySection") },
         mode, targetId,
       );
       if (full && full.trim()) done += 1;
+      bulkTokens += Number(usage?.total_tokens || 0);
       if (truncated) cutShort += 1;
       else if (!bulkRunning) break;   // aborted
     } catch (err) {
@@ -707,7 +779,8 @@ async function runBulk() {
   store.flush();
   setStatus(
     `Bulk generate: ${done} of ${total} done${done === total ? " ✓" : ""}`
-      + (cutShort ? ` — ${cutShort} stopped early and may be cut short` : ""),
+      + (cutShort ? ` — ${cutShort} stopped early and may be cut short` : "")
+      + (bulkTokens ? ` · ${bulkTokens.toLocaleString()} tokens` : ""),
     cutShort ? "err" : done === total ? "ok" : done ? "" : "err",
   );
 }

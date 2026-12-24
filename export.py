@@ -10,6 +10,7 @@ PDF rendering, in order of preference:
 from __future__ import annotations
 
 import html as _html
+import json
 import re
 from datetime import date
 from io import BytesIO
@@ -22,10 +23,12 @@ from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as _rl_canvas
 
+import callouts
 import compress
 import config
 import palettes
 import pdfgen
+import structured_blocks
 from rendering import render_markdown, strip_unresolved_image_placeholders
 
 # WeasyPrint is optional and only tried if no browser is available. Probe for the
@@ -255,6 +258,35 @@ def _doc_css(p: dict[str, str]) -> str:
       font-family: 'SF Mono', Consolas, monospace; font-size: 8.5pt; color: {p['muted']};
     }}
 
+    /* vega-lite charts — same framed treatment as Mermaid figures */
+    .vega-figure {{
+      margin: 1.5em auto; padding: 12pt 10pt; text-align: center;
+      background: {p['accent']}0d; border: .75pt solid {p['accent']}3a;
+      border-radius: 6pt; break-inside: avoid; overflow: hidden;
+    }}
+    .vega-figure pre.vega {{ margin: 0; padding: 0; background: none; border: 0; }}
+    .vega-figure svg {{ max-width: 100%; width: auto; height: auto; max-height: 226mm; }}
+    pre.vega:not(.rendered) {{
+      display: block; text-align: left; white-space: pre-wrap;
+      font-family: 'SF Mono', Consolas, monospace; font-size: 8.5pt; color: {p['muted']};
+    }}
+    pre.vega.vega-error::before {{
+      content: "⚠ chart could not be rendered"; display: block; color: #c0492f;
+      font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 8pt; margin-bottom: 4pt;
+    }}
+
+    /* figure captions added by rendering.py (Figure N: ...) */
+    figcaption.fig-caption {{
+      margin-top: 6pt; font-family: 'Helvetica Neue', Arial, sans-serif;
+      font-size: 8.5pt; color: {p['muted']}; text-align: center; line-height: 1.4;
+    }}
+    .structured-figure figcaption.fig-caption {{
+      border-top: .75pt solid {p['muted']}44; padding-top: 4pt; text-align: left;
+    }}
+
+    {callouts.export_css(p)}
+    {structured_blocks.export_css(p)}
+
     /* placeholder for an image the model referenced but that isn't available */
     .fig-placeholder {{
       margin: 1.4em auto; padding: 12pt; text-align: center;
@@ -355,7 +387,9 @@ def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set |
                 toc.append("</ol></li>")
 
     walk(book.get("nodes") or [], 1, title, True)
-    has_mermaid = 'class="mermaid"' in "".join(body)
+    joined = "".join(body)
+    has_mermaid = 'class="mermaid"' in joined
+    has_vega = 'class="vega"' in joined
 
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <title>{title}</title><style>{_doc_css(p)}</style></head><body>
@@ -371,6 +405,7 @@ def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set |
 </div>
 {_BROKEN_IMG_SCRIPT}
 {_mermaid_script(p) if has_mermaid else ''}
+{_vega_script(p) if has_vega else ''}
 </body></html>"""
 
 
@@ -386,11 +421,30 @@ _BROKEN_IMG_SCRIPT = (
 )
 
 
+def _semantic_node_css(accent: str, muted: str, warn: str, ink: str) -> str:
+    """Mermaid node classes the diagram prompt asks the model to use
+    (``class A accent`` / ``muted`` / ``warn``), injected into the SVG so the
+    styling is self-contained for EPUB rasterization too."""
+    out = []
+    for cls, colour, alpha in (("accent", accent, "30"), ("muted", muted, "1f"),
+                               ("warn", warn, "30")):
+        out.append(
+            f".node.{cls} rect, .node.{cls} polygon, .node.{cls} circle, .node.{cls} ellipse"
+            f" {{ fill: {colour}{alpha} !important; stroke: {colour} !important; }}"
+        )
+        out.append(
+            f".node.{cls} .nodeLabel, .node.{cls} text"
+            f" {{ color: {ink} !important; fill: {ink} !important; }}"
+        )
+    return "\n".join(out)
+
+
 def _mermaid_script(p: dict[str, str]) -> str:
     """Client-side Mermaid render for the print/PDF page, themed to the palette."""
+    node_css = _semantic_node_css(p["accent"], p["muted"], "#C2410C", p["text"])
     return (
         '<script type="module">\n'
-        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/+esm";\n'
+        'import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/+esm";\n'
         'mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base",\n'
         '  flowchart: { curve: "basis", useMaxWidth: true, rankSpacing: 34, nodeSpacing: 26, padding: 6 },\n'
         '  sequence: { useMaxWidth: true }, mindmap: { padding: 8 },\n'
@@ -406,16 +460,63 @@ def _mermaid_script(p: dict[str, str]) -> str:
         f'    actorBkg: "{p["accent"]}1f", noteBkgColor: "{p["accent"]}14",\n'
         f'    noteBorderColor: "{p["accent"]}55" }}\n'
         '});\n'
+        f'const nodeCss = {json.dumps(node_css)};\n'
         'const blocks = [...document.querySelectorAll("pre.mermaid")];\n'
         'for (let i = 0; i < blocks.length; i++) {\n'
         '  const pre = blocks[i]; const code = pre.textContent.trim();\n'
         '  try { const { svg } = await mermaid.render("mmd" + i, code);\n'
-        '    pre.innerHTML = svg; pre.classList.add("rendered");\n'
+        '    let out = svg; const k = out.indexOf(">");\n'
+        '    if (k >= 0) out = out.slice(0, k + 1) + "<style>" + nodeCss + "</style>" + out.slice(k + 1);\n'
+        '    pre.innerHTML = out; pre.classList.add("rendered");\n'
         '    const s = pre.querySelector("svg");\n'
         '    if (s) { s.removeAttribute("height"); s.style.maxHeight = "226mm"; s.style.maxWidth = "100%"; }\n'
         '  } catch (e) { pre.classList.add("mermaid-error"); }\n'
         '}\n'
         'document.body.dataset.mermaidDone = "1";\n'
+        '</script>'
+    )
+
+
+def _vega_script(p: dict[str, str]) -> str:
+    """Client-side Vega-Lite chart render for the print/PDF and EPUB DOM pass.
+
+    vega-embed inserts its SVG into the <pre>; we then move just the <svg> out
+    (dropping vega-embed's wrapper divs) so the dumped DOM is simple, valid
+    markup for EPUB, and self-size a viewBox for the PDF/EPUB CSS."""
+    config_js = (
+        '{ background: "transparent",'
+        f' title: {{ color: "{p["heading"]}", fontSize: 13 }},'
+        f' axis: {{ labelColor: "{p["text"]}", titleColor: "{p["muted"]}",'
+        f' gridColor: "{p["muted"]}55", domainColor: "{p["muted"]}" }},'
+        f' legend: {{ labelColor: "{p["text"]}", titleColor: "{p["muted"]}" }},'
+        f' range: {{ category: ["{p["accent"]}", "#C2410C", "{p["heading"]}",'
+        f' "#0D9488", "{p["muted"]}", "#7C3AED"] }},'
+        f' mark: {{ color: "{p["accent"]}" }} }}'
+    )
+    return (
+        '<script type="module">\n'
+        'import embed from "https://cdn.jsdelivr.net/npm/vega-embed@8/+esm";\n'
+        f'const vegaConfig = {config_js};\n'
+        'const blocks = [...document.querySelectorAll("pre.vega")];\n'
+        'for (let i = 0; i < blocks.length; i++) {\n'
+        '  const pre = blocks[i]; let spec;\n'
+        '  try { spec = JSON.parse(pre.textContent); }\n'
+        '  catch (e) { pre.classList.add("vega-error"); continue; }\n'
+        '  try {\n'
+        '    await embed(pre, spec, { actions: false, renderer: "svg", config: vegaConfig });\n'
+        '    const svg = pre.querySelector("svg");\n'
+        '    if (svg) {\n'
+        '      if (!svg.getAttribute("viewBox")) {\n'
+        '        const w = svg.getAttribute("width") || 600, h = svg.getAttribute("height") || 300;\n'
+        '        svg.setAttribute("viewBox", `0 0 ${parseFloat(w)} ${parseFloat(h)}`);\n'
+        '      }\n'
+        '      pre.innerHTML = ""; pre.appendChild(svg);\n'
+        '      pre.classList.add("rendered");\n'
+        '      svg.removeAttribute("height"); svg.style.maxHeight = "226mm"; svg.style.maxWidth = "100%";\n'
+        '    } else { pre.classList.add("vega-error"); }\n'
+        '  } catch (e) { pre.classList.add("vega-error"); }\n'
+        '}\n'
+        'document.body.dataset.vegaDone = "1";\n'
         '</script>'
     )
 

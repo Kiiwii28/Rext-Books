@@ -130,9 +130,15 @@ def _frequency_key(prefix: str, value: str) -> str:
     return f"{prefix}.{level if level in ('low', 'medium', 'high') else 'medium'}"
 
 
+DIAGRAM_KINDS = ("mermaid", "blocks", "vega")
+
+
 def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False,
                            use_images: bool = False, image_frequency: str = "Medium",
-                           diagram_frequency: str = "Medium", length: str = "Medium",
+                           diagram_frequency: str = "Medium",
+                           diagram_kinds: list[str] | None = None,
+                           use_callouts: bool = False, callout_frequency: str = "Medium",
+                           length: str = "Medium",
                            summary_section: bool = True, terminology_section: bool = False) -> str:
     """Built per-request (not baked into SYSTEM_PROMPTS) so that an explicit "no
     diagrams" / "no images" ask can drop the matching RULE+DEFAULT pair entirely,
@@ -140,6 +146,11 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
     next to a user instruction telling it not to — a direct contradiction inside
     the same system prompt that a "the user's instructions win" precedence note
     alone doesn't reliably resolve.
+
+    ``diagram_kinds`` is the set of enabled diagram engines (``mermaid``,
+    ``blocks`` for the server-rendered structured blocks, ``vega`` for Vega-Lite
+    charts). ``None`` keeps the pre-existing behaviour (Mermaid only); an empty
+    list means diagrams are off, exactly like ``no_diagrams``.
 
     ``use_images`` (the book's "Use images" toggle, off by default) switches the
     image RULE from "never invent a URL, describe it instead" — the only safe
@@ -149,17 +160,31 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
     entirely when ``no_images`` is set — an explicit "don't use images" always
     wins over the book-level toggle."""
     use_images = use_images and not no_images
+    kinds = set(diagram_kinds) if diagram_kinds is not None else {"mermaid"}
+    kinds &= set(DIAGRAM_KINDS)
+    if no_diagrams:
+        kinds = set()
+
     rules = [prompt_store.get(k) for k in (
         "content.rules.scope", "content.rules.markdown_only",
         "content.rules.no_h1", "content.rules.list_format")]
-    rules.append(prompt_store.get(
-        "content.rules.diagram.off" if no_diagrams else "content.rules.diagram.on"))
+    if not kinds:
+        rules.append(prompt_store.get("content.rules.diagram.off"))
+    else:
+        if "mermaid" in kinds:
+            rules.append(prompt_store.get("content.rules.diagram.on"))
+        if "blocks" in kinds:
+            rules.append(prompt_store.get("content.rules.diagram.blocks"))
+        if "vega" in kinds:
+            rules.append(prompt_store.get("content.rules.diagram.vega"))
     if no_images:
         rules.append(prompt_store.get("content.rules.image.none"))
     elif use_images:
         rules.append(prompt_store.get("content.rules.image.search"))
     else:
         rules.append(prompt_store.get("content.rules.image.plain"))
+    rules.append(prompt_store.get(
+        "content.rules.callouts.on" if use_callouts else "content.rules.callouts.off"))
 
     defaults = [prompt_store.get("content.defaults.opening")]
     if length != "Low":
@@ -181,10 +206,21 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
         defaults.append(prompt_store.get("content.defaults.terminology"))
     else:
         defaults.append(prompt_store.get("content.defaults.no_terminology"))
-    if not no_diagrams:
+    if kinds:
         defaults.append(prompt_store.get(
             _frequency_key("content.defaults.diagram_frequency", diagram_frequency)))
-        defaults.append(prompt_store.get("content.defaults.diagram_compact"))
+        if "mermaid" in kinds:
+            defaults.append(prompt_store.get("content.defaults.diagram_compact"))
+            defaults.append(prompt_store.get("content.defaults.diagram_polish"))
+        if "blocks" in kinds:
+            defaults.append(prompt_store.get("content.defaults.diagram_blocks"))
+        if "vega" in kinds:
+            defaults.append(prompt_store.get("content.defaults.diagram_vega"))
+        defaults.append(prompt_store.get("content.defaults.figure_caption"))
+    if use_callouts:
+        defaults.append(prompt_store.get("content.defaults.callout_guide"))
+        defaults.append(prompt_store.get(
+            _frequency_key("content.defaults.callout_frequency", callout_frequency)))
     if not no_images:
         defaults.append(prompt_store.get(
             _frequency_key("content.defaults.image_frequency", image_frequency)))
@@ -209,6 +245,8 @@ def build_messages(mode: str, user_prompt: str, *, tone: str | None = None,
                    overarching: str | None = None,
                    use_images: bool = False,
                    image_frequency: str = "Medium", diagram_frequency: str = "Medium",
+                   diagram_kinds: list[str] | None = None,
+                   use_callouts: bool = False, callout_frequency: str = "Medium",
                    length: str = "Medium", summary_section: bool = True,
                    terminology_section: bool = False) -> list[dict]:
     if mode not in MODES:
@@ -224,6 +262,9 @@ def build_messages(mode: str, user_prompt: str, *, tone: str | None = None,
             use_images=use_images,
             image_frequency=image_frequency if image_frequency in FREQUENCIES else "Medium",
             diagram_frequency=diagram_frequency if diagram_frequency in FREQUENCIES else "Medium",
+            diagram_kinds=diagram_kinds,
+            use_callouts=use_callouts,
+            callout_frequency=callout_frequency if callout_frequency in FREQUENCIES else "Medium",
             length=length if length in FREQUENCIES else "Medium",
             summary_section=summary_section,
             terminology_section=terminology_section,

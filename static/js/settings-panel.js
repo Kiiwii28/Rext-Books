@@ -293,7 +293,7 @@ function close() {
  *  passkeys tabs have their own buttons, and Remove/Test key only make sense
  *  next to the provider fields. */
 function setSettingsTab(name) {
-  const tabs = ["ai", "book", "prompts", "passkeys"];
+  const tabs = ["ai", "book", "prompts", "passkeys", "usage"];
   if (!tabs.includes(name)) name = "ai";
   // A hidden tab is an admin-only one the current key hasn't unlocked.
   const wanted = els.backdrop.querySelector(`[data-settings-tab="${name}"]`);
@@ -308,24 +308,28 @@ function setSettingsTab(name) {
     const panel = document.getElementById(`settings-tab-${tab}`);
     if (panel) panel.hidden = tab !== name;
   }
-  if (els.foot) els.foot.hidden = name === "prompts" || name === "passkeys";
+  if (els.foot) {
+    els.foot.hidden = name === "prompts" || name === "passkeys" || name === "usage";
+  }
   if (els.removeBtn) els.removeBtn.hidden = name !== "ai";
   if (els.testBtn) els.testBtn.hidden = name !== "ai";
   if (onTabChange) onTabChange(name);
 }
 
-/** Admin-only tabs (Prompts, Passkeys) appear only while an admin key bundle
- *  is unlocked in this browser. The server enforces the same rule on the
- *  endpoints — this just keeps the UI honest. */
+/** Admin-only tabs (Prompts, Passkeys, Usage) appear only while an admin key
+ *  bundle is unlocked in this browser. The server enforces the same rule on
+ *  the endpoints — this just keeps the UI honest. */
+const ADMIN_TABS = new Set(["prompts", "passkeys", "usage"]);
+
 function paintAdminTabs(bundle) {
   const admin = !!(bundle && bundle.unlocked && bundle.admin);
   for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
     const t = btn.dataset.settingsTab;
-    if (t === "prompts" || t === "passkeys") btn.hidden = !admin;
+    if (ADMIN_TABS.has(t)) btn.hidden = !admin;
   }
   if (wasAdmin && !admin && onAdminLost) onAdminLost();
   wasAdmin = admin;
-  if (!admin && (activeTab === "prompts" || activeTab === "passkeys")) {
+  if (!admin && ADMIN_TABS.has(activeTab)) {
     setSettingsTab("ai");
   }
 }

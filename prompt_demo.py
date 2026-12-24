@@ -44,8 +44,11 @@ _CONTENT_BASE = {
     "summary_section": True,
     "terminology_section": True,
     "diagram_frequency": "Medium",
+    "diagram_kinds": ["mermaid"],
     "image_frequency": "Medium",
     "use_images": False,
+    "use_callouts": False,
+    "callout_frequency": "Medium",
 }
 
 _CONTENT_KEYS = {
@@ -54,6 +57,9 @@ _CONTENT_KEYS = {
     "content.defaults.summary",
     "content.defaults.terminology",
     "content.defaults.diagram_compact",
+    "content.defaults.diagram_polish",
+    "content.defaults.figure_caption",
+    "content.rules.callouts.off",
 }
 
 
@@ -78,10 +84,22 @@ def _spec(key: str) -> dict | None:
     if key == "content.defaults.no_terminology":
         return _content(terminology_section=False)
 
+    # Callout blocks only enter the prompt when callouts are enabled.
+    if key in ("content.rules.callouts.on", "content.defaults.callout_guide"):
+        return _content(use_callouts=True)
+
+    # Diagram-kind-specific blocks only enter the prompt when that kind is on.
+    if key in ("content.rules.diagram.blocks", "content.defaults.diagram_blocks"):
+        return _content(diagram_kinds=["blocks"])
+    if key in ("content.rules.diagram.vega", "content.defaults.diagram_vega"):
+        return _content(diagram_kinds=["vega"])
+
     # Frequency variants only appear in the prompt when that setting is chosen.
     for level in ("low", "medium", "high"):
         if key == f"content.defaults.diagram_frequency.{level}":
             return _content(diagram_frequency=level.capitalize())
+        if key == f"content.defaults.callout_frequency.{level}":
+            return _content(use_callouts=True, callout_frequency=level.capitalize())
         if key == f"content.defaults.image_frequency.{level}":
             return _content(use_images=True, image_frequency=level.capitalize())
         if key == f"content.defaults.length.{level}":
@@ -129,7 +147,13 @@ def _describe(spec: dict) -> str:
     bits.append(f"length {args.get('length', 'Medium')}")
     bits.append("Summary " + ("on" if args.get("summary_section", True) else "off"))
     bits.append("Terminology " + ("on" if args.get("terminology_section") else "off"))
-    bits.append(f"diagrams {args.get('diagram_frequency', 'Medium')}")
+    kinds = args.get("diagram_kinds") or []
+    bits.append(f"diagrams {args.get('diagram_frequency', 'Medium')}"
+                + (f" ({', '.join(kinds)})" if kinds else ""))
+    if args.get("use_callouts"):
+        bits.append(f"callouts {args.get('callout_frequency', 'Medium')}")
+    else:
+        bits.append("callouts off")
     if args.get("use_images"):
         bits.append(f"images {args.get('image_frequency', 'Medium')}")
     else:

@@ -95,6 +95,7 @@ PROVIDERS: dict[str, dict] = {
         "utility_model": None,
         "context_chars": 400000,          # v4 has a 1M-token window
         "supports_reasoning_effort": True,
+        "stream_usage": True,             # stream_options.include_usage is supported
         "api_key_env": "DEEPSEEK_API_KEY",
         "model_env": "DEEPSEEK_MODEL",
         "base_url_env": "DEEPSEEK_BASE_URL",
@@ -131,6 +132,7 @@ PROVIDERS: dict[str, dict] = {
         "utility_model": None,
         "context_chars": 400000,          # ~1M-token input window
         "supports_reasoning_effort": False,
+        "stream_usage": True,             # OpenAI layer reads stream_options.include_usage
         "api_key_env": "GEMINI_API_KEY",
         "model_env": "GEMINI_MODEL",
         "base_url_env": "GEMINI_BASE_URL",
@@ -883,6 +885,7 @@ def llm_profile(provider: str | None = None) -> dict:
         "api_key": get_api_key(name),
         "api_key_env": preset["api_key_env"],
         "supports_reasoning_effort": bool(preset["supports_reasoning_effort"]),
+        "stream_usage": bool(preset.get("stream_usage")),
         "context_chars": get_context_char_budget(name),
     }
 
@@ -1059,3 +1062,149 @@ def set_pexels_usage(limit: int | None, remaining: int | None, reset: int | None
             "checkedAt": time.time(),
         }
         _write_settings(data)
+
+
+# --------------------------------------------------------------------------- #
+#  LLM token usage (admin panel)                                               #
+# --------------------------------------------------------------------------- #
+#
+# Recorded only from the usage block that the provider already includes in its
+# own streaming response — never by making an extra API call (no balance or
+# quota request). DeepSeek and Gemini both report prompt/completion/total
+# tokens on the final SSE chunk when stream_options.include_usage is set (see
+# llm.py), and that single snapshot is folded into local_settings.json here.
+#
+# Structure:
+#   llmUsage = {
+#     "since": <timestamp>,
+#     "providers": {
+#       "gemini": {
+#         "calls", "prompt_tokens", "completion_tokens", "total_tokens",
+#         "cached_tokens", "reasoning_tokens", "firstAt", "lastAt",
+#         "models": { "<model>": { same counters + firstAt/lastAt } },
+#         "days":   { "YYYY-MM-DD": { same counters } }
+#       }
+#     }
+#   }
+# Day buckets are pruned to the most recent 60 entries so the file stays small.
+
+_USAGE_FIELDS = ("prompt_tokens", "completion_tokens", "total_tokens",
+                 "cached_tokens", "reasoning_tokens")
+_USAGE_DAYS_KEEP = 60
+
+
+def _bump_usage(bucket: dict, usage: dict, now: float) -> None:
+    bucket["calls"] = int(bucket.get("calls") or 0) + 1
+    for f in _USAGE_FIELDS:
+        bucket[f] = int(bucket.get(f) or 0) + int(usage.get(f) or 0)
+    bucket.setdefault("firstAt", now)
+    bucket["lastAt"] = now
+
+
+def record_llm_usage(provider: str, model: str, usage: dict) -> None:
+    """Fold one completed call's provider-reported usage into the local file.
+
+    Best-effort bookkeeping, never allowed to interfere with a generation
+    (the caller in llm.py wraps this in try/except). Calls that are aborted
+    before the provider sends its final chunk have no usage to record —
+    that is expected; no extra request is ever made to recover it."""
+    if not usage or not provider:
+        return
+    now = time.time()
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    model = str(model or "unknown")
+    with _lock:
+        data = _read_settings()
+        root = data.get("llmUsage")
+        if not isinstance(root, dict):
+            root = {"since": now, "providers": {}}
+        providers = root.get("providers")
+        if not isinstance(providers, dict):
+            providers = {}
+            root["providers"] = providers
+        p = providers.get(provider)
+        if not isinstance(p, dict):
+            p = {"models": {}, "days": {}}
+            providers[provider] = p
+        models = p.get("models")
+        if not isinstance(models, dict):
+            models = {}
+            p["models"] = models
+        days = p.get("days")
+        if not isinstance(days, dict):
+            days = {}
+            p["days"] = days
+
+        _bump_usage(p, usage, now)
+        m = models.get(model)
+        if not isinstance(m, dict):
+            m = {}
+            models[model] = m
+        _bump_usage(m, usage, now)
+        d = days.get(day)
+        if not isinstance(d, dict):
+            d = {}
+            days[day] = d
+        _bump_usage(d, usage, now)
+        # Keep the day buckets bounded.
+        if len(days) > _USAGE_DAYS_KEEP:
+            for old in sorted(days)[:-_USAGE_DAYS_KEEP]:
+                days.pop(old, None)
+        data["llmUsage"] = root
+        _write_settings(data)
+
+
+def get_llm_usage() -> dict:
+    with _lock:
+        root = _read_settings().get("llmUsage")
+    return root if isinstance(root, dict) else {}
+
+
+def reset_llm_usage() -> None:
+    with _lock:
+        data = _read_settings()
+        if "llmUsage" in data:
+            data.pop("llmUsage", None)
+            _write_settings(data)
+
+
+def llm_usage_report() -> dict:
+    """Normalised, browser-safe usage summary for the admin Usage tab.
+
+    Every configured provider is present (with zeros before first use), so
+    the panel can render a stable set of cards. ``today`` and ``models`` are
+    sorted for display; ``days`` is newest-first for a compact recent-usage
+    strip."""
+    root = get_llm_usage()
+    stored = root.get("providers") if isinstance(root.get("providers"), dict) else {}
+    today = time.strftime("%Y-%m-%d", time.localtime())
+    providers = []
+    order = list(PROVIDERS.keys()) + [k for k in stored if k not in PROVIDERS]
+    for name in order:
+        raw = stored.get(name) if isinstance(stored.get(name), dict) else {}
+
+        def counters(src: dict) -> dict:
+            out = {"calls": int(src.get("calls") or 0)}
+            for f in _USAGE_FIELDS:
+                out[f] = int(src.get(f) or 0)
+            out["firstAt"] = src.get("firstAt")
+            out["lastAt"] = src.get("lastAt")
+            return out
+
+        models_raw = raw.get("models") if isinstance(raw.get("models"), dict) else {}
+        models = sorted(
+            ({"model": m, **counters(v)} for m, v in models_raw.items() if isinstance(v, dict)),
+            key=lambda x: x["total_tokens"], reverse=True,
+        )
+        days_raw = raw.get("days") if isinstance(raw.get("days"), dict) else {}
+        days = [{"day": d, **counters(v)}
+                for d, v in sorted(days_raw.items(), reverse=True) if isinstance(v, dict)]
+        providers.append({
+            "id": name,
+            "label": _preset(name)["label"] if name in PROVIDERS else name,
+            **counters(raw),
+            "today": counters(days_raw.get(today) or {}),
+            "models": models,
+            "days": days[:14],
+        })
+    return {"since": root.get("since"), "today": today, "providers": providers}

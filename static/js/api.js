@@ -77,6 +77,11 @@ export const testApiKey = (apiKey, provider, model) =>
   }).then(j);
 export const getSparkModes = () => fetch("/api/spark-modes").then(j);
 
+// --- admin: recorded LLM token usage (local counters only) ----------------
+export const getAdminUsage = () => fetch("/api/admin/usage").then(j);
+export const resetAdminUsage = () =>
+  fetch("/api/admin/usage/reset", { method: "POST" }).then(j);
+
 // --- prompt text (Settings → Advanced) -----------------------------------
 export const getPrompts = () => fetch("/api/prompts").then(j);
 export const savePrompts = (blocks) =>

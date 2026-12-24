@@ -27,6 +27,7 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
+import callouts
 import config
 import epub
 import export
@@ -376,6 +377,9 @@ def api_preview_prompts():
         use_images=bool(data.get("useImages")),
         image_frequency=data.get("imageFrequency") or "Medium",
         diagram_frequency=data.get("diagramFrequency") or "Medium",
+        diagram_kinds=data.get("diagramKinds"),
+        use_callouts=bool(data.get("useCallouts")),
+        callout_frequency=data.get("calloutFrequency") or "Medium",
         length=data.get("length") or "Medium",
         summary_section=bool(data.get("summarySection", True)),
         terminology_section=bool(data.get("terminologySection")),
@@ -466,6 +470,28 @@ def api_admin_bundles():
     if denied:
         return denied
     return jsonify(config.admin_bundles())
+
+
+# --- Admin: LLM token usage (admin only, no external calls) --------------- #
+# Fed entirely by the usage block that each provider already returns on its
+# own streaming response (see llm.py / config.record_llm_usage). Opening this
+# panel never contacts DeepSeek or Gemini — it only reads local_settings.json.
+
+@app.get("/api/admin/usage")
+def api_admin_usage():
+    denied = _admin_only()
+    if denied:
+        return denied
+    return jsonify(config.llm_usage_report())
+
+
+@app.post("/api/admin/usage/reset")
+def api_admin_usage_reset():
+    denied = _admin_only()
+    if denied:
+        return denied
+    config.reset_llm_usage()
+    return jsonify(config.llm_usage_report())
 
 
 @app.post("/render")
@@ -880,11 +906,14 @@ def export_preview(book_id: str):
     palette = request.args.get("palette") or (book.get("settings") or {}).get("palette")
     html_doc = export.book_to_html(book, palette, exclude_ids=_parse_exclude())
     if request.args.get("print"):
-        # Browser "Save as PDF" fallback. Wait for Mermaid (if any) before printing.
+        # Browser "Save as PDF" fallback. Wait for the client-side diagram and
+        # chart renderers (whichever are present) before printing.
         wait = (
             "<script>(function(){function go(){setTimeout(function(){window.print();},250);}"
-            "if(document.querySelector('pre.mermaid')){var n=0;var t=setInterval(function(){"
-            "if(document.body.dataset.mermaidDone||n++>40){clearInterval(t);go();}},150);}"
+            "var needM=!!document.querySelector('pre.mermaid'),needV=!!document.querySelector('pre.vega');"
+            "if(needM||needV){var n=0;var t=setInterval(function(){"
+            "var ok=(!needM||document.body.dataset.mermaidDone)&&(!needV||document.body.dataset.vegaDone);"
+            "if(ok||n++>60){clearInterval(t);go();}},150);}"
             "else{window.addEventListener('load',go);}})();</script>"
         )
         html_doc = html_doc.replace("</body>", wait + "</body>")
@@ -1057,9 +1086,12 @@ _LENGTH_MIN_WORDS = {"Low": 0, "Medium": 500, "High": 1700}
 
 
 def _prose_word_count(text: str) -> int:
-    """Words of actual prose: code fences and Markdown table rows don't count,
-    since neither is what the Length setting is really about."""
-    body = re.sub(r"```.*?```", "", text or "", flags=re.DOTALL)
+    """Words of actual prose: code fences, Markdown table rows and callout
+    blocks don't count, since none of those is what the Length setting is
+    really about. Callouts are extra to the target (like Summary and
+    Terminology), so the body still has to reach the floor without them."""
+    body = callouts.strip_callouts(text or "")
+    body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
     body = "\n".join(l for l in body.splitlines() if not l.strip().startswith("|"))
     return len(re.findall(r"[A-Za-z']+", body))
 
@@ -1128,6 +1160,9 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
         continuations = 0
         extensions = 0
         round_messages = messages
+        usage_totals = {"prompt_tokens": 0, "completion_tokens": 0,
+                        "total_tokens": 0, "cached_tokens": 0,
+                        "reasoning_tokens": 0, "rounds": 0}
         try:
             while True:
                 meta.clear()
@@ -1136,6 +1171,14 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 for piece in llm.stream_chat(round_messages, meta=meta):
                     round_parts.append(piece)
                     yield _sse("delta", {"text": piece})
+                # Sum the provider-reported usage for every call this response
+                # made (initial round + any continuation / length-extension).
+                u = meta.get("usage")
+                if isinstance(u, dict):
+                    for k in ("prompt_tokens", "completion_tokens", "total_tokens",
+                              "cached_tokens", "reasoning_tokens"):
+                        usage_totals[k] += int(u.get(k) or 0)
+                    usage_totals["rounds"] += 1
                 text += "".join(round_parts)
                 if before_round:
                     # A continuation round just ended — remove anything it
@@ -1241,8 +1284,13 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
             # The client uses this to decide whether "Content updated ✓" is the
             # honest message — a cut-short result must not be reported as a
             # clean success.
-            yield _sse("done", {"truncated": still_cut,
-                                "continuations": continuations})
+            yield _sse("done", {
+                "truncated": still_cut,
+                "continuations": continuations,
+                # Usage the provider already sent with the response — no extra
+                # API call. None when no round reported a block (e.g. aborted).
+                "usage": usage_totals if usage_totals["rounds"] else None,
+            })
         except requests.HTTPError as exc:
             yield _sse("error", {"message": str(exc)})
         except requests.RequestException as exc:
@@ -1280,6 +1328,20 @@ def api_generate():
     use_pexels = bool(body.get("usePexels", True))
     image_frequency = body.get("imageFrequency") or "Medium"
     diagram_frequency = body.get("diagramFrequency") or "Medium"
+    # Diagram engine checkboxes. Defaults keep the pre-existing behaviour for
+    # an old client (Mermaid only); an old/new request with diagrams disabled
+    # sends useDiagrams=False or all three kinds unticked -> kinds = [].
+    use_diagrams = bool(body.get("useDiagrams", True))
+    diagram_kinds = []
+    if use_diagrams:
+        if body.get("useMermaid", True):
+            diagram_kinds.append("mermaid")
+        if body.get("useStructuredBlocks", False):
+            diagram_kinds.append("blocks")
+        if body.get("useVegaLite", False):
+            diagram_kinds.append("vega")
+    use_callouts = bool(body.get("useCallouts", False))
+    callout_frequency = body.get("calloutFrequency") or "Medium"
     length = body.get("length") or "Medium"
     summary_section = bool(body.get("summarySection", True))
     terminology_section = bool(body.get("terminologySection"))
@@ -1338,7 +1400,9 @@ def api_generate():
     messages = prompts.build_messages(
         mode, user_prompt, tone=tone, depth=depth, refine_source=refine_source,
         context_blocks=context_blocks, overarching=overarching, use_images=use_images,
-        image_frequency=image_frequency, diagram_frequency=diagram_frequency, length=length,
+        image_frequency=image_frequency, diagram_frequency=diagram_frequency,
+        diagram_kinds=diagram_kinds, use_callouts=use_callouts,
+        callout_frequency=callout_frequency, length=length,
         summary_section=summary_section, terminology_section=terminology_section,
         book_outline=book_outline,
     )

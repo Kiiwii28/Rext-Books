@@ -169,9 +169,22 @@
             </div>
 
             <div id="ai-content-options" class="ai-content-options" hidden>
-              <div class="ai-tag-group">
-                <span class="ai-tag-label">Diagram frequency</span>
-                <div id="ai-diagram-freq" class="chip-row" role="radiogroup" aria-label="Diagram frequency"></div>
+              <div id="ai-diagrams-block" class="ai-diagrams-block">
+                <label class="ai-count-row" id="ai-diagrams-row">
+                  <span>📊 Let the model add diagrams</span>
+                  <input id="ai-use-diagrams" type="checkbox">
+                </label>
+                <div id="ai-diagram-options" class="ai-image-options">
+                  <div class="ai-tag-group">
+                    <span class="ai-tag-label">Diagram frequency</span>
+                    <div id="ai-diagram-freq" class="chip-row" role="radiogroup" aria-label="Diagram frequency"></div>
+                  </div>
+                  <div id="ai-diagram-kinds" class="ai-image-sources ai-diagram-kinds">
+                    <label><input id="ai-kind-mermaid" type="checkbox">Mermaid</label>
+                    <label><input id="ai-kind-blocks" type="checkbox">Structured blocks</label>
+                    <label><input id="ai-kind-vega" type="checkbox">Vega-Lite charts</label>
+                  </div>
+                </div>
               </div>
               <div class="ai-tag-group">
                 <span class="ai-tag-label">Length</span>
@@ -203,7 +216,18 @@
                 </div>
               </div>
             </div>
-          </div>
+            <div id="ai-callouts-block" class="ai-images-block" hidden>
+              <label class="ai-count-row" id="ai-callouts-row">
+                <span>💬 Enrich with callouts <span class="hint">(Obsidian-style note / tip / warning boxes)</span></span>
+                <input id="ai-use-callouts" type="checkbox">
+              </label>
+              <div id="ai-callout-options" class="ai-image-options">
+                <div class="ai-tag-group">
+                  <span class="ai-tag-label">Callout frequency</span>
+                  <div id="ai-callout-freq" class="chip-row" role="radiogroup" aria-label="Callout frequency"></div>
+                </div>
+              </div>
+            </div>          </div>
         </div>
 
         <div class="ai-bulk-queue" id="ai-bulk-queue" hidden>
@@ -457,6 +481,8 @@
                   data-settings-tab="prompts" hidden>Prompts</button>
           <button class="seg-btn" type="button" role="tab" aria-selected="false"
                   data-settings-tab="passkeys" hidden>Passkeys</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false"
+                  data-settings-tab="usage" hidden>Usage</button>
         </div>
 
         <!-- Tab 1: models, provider keys, Pexels -->
@@ -560,10 +586,10 @@
               with your own edits saved in <code>prompts.local.json</code>. Reset removes
               your edit for that block, so it goes back to whatever the golden file says
               <i>now</i> — including later prompt fixes. Blocks marked ⚠ are parsed by the
-              app (list format, Mermaid fences, image-search blocks, the Spark title line,
-              the image judge's one-word verdict); editing those can silently break that
-              feature. Blocks with a 🧪 Test button can be tried out on a sample request
-              before you save.
+              app (list format, Mermaid/Vega fences, structured blocks, callout syntax,
+              image-search blocks, the Spark title line, the image judge's one-word
+              verdict); editing those can silently break that feature. Blocks with a 🧪
+              Test button can be tried out on a sample request before you save.
             </p>
             <div id="prompts-groups" class="segmented tab-strip prompt-groups" role="tablist"
                  aria-label="Prompt groups"></div>
@@ -685,6 +711,24 @@
             <textarea id="passkeys-out" class="passkey-output" rows="4" readonly
                       spellcheck="false" hidden></textarea>
             <div id="passkeys-warnings" class="passkey-warnings" hidden></div>
+          </div>
+        </div>
+
+        <!-- Tab 5 (admin only): recorded LLM token usage -->
+        <div id="settings-tab-usage" class="settings-tab" role="tabpanel" hidden>
+          <div id="usage-panel">
+            <p class="export-note">
+              Token totals are read from the usage block DeepSeek and Gemini already
+              return with each model response — opening this panel makes no API calls.
+              Counts come from completed calls made through this server; a stopped
+              stream may not report usage.
+            </p>
+            <p id="usage-summary" class="usage-summary export-note"></p>
+            <div id="usage-providers" class="usage-providers"></div>
+            <div class="usage-foot">
+              <button id="usage-reset" class="btn ghost sm" type="button">Reset counters</button>
+              <span id="usage-status" class="export-note"></span>
+            </div>
           </div>
         </div>
       </div>

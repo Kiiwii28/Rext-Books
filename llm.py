@@ -91,6 +91,42 @@ def _error_detail(resp: requests.Response) -> str:
     return resp.text[:500]
 
 
+def _usage_snapshot(raw: object) -> dict | None:
+    """Normalise a provider's usage block into the few counters we track.
+
+    Both providers speak the OpenAI naming (prompt/completion/total tokens),
+    but their extra detail fields differ: DeepSeek reports cached prompt
+    tokens as ``prompt_cache_hit_tokens`` and reasoning tokens under
+    ``completion_tokens_details.reasoning_tokens``; Gemini's compatibility
+    layer uses ``prompt_tokens_details.cached_tokens``. Every field is
+    optional — a missing counter becomes 0 rather than an error."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        prompt = int(raw.get("prompt_tokens") or 0)
+        completion = int(raw.get("completion_tokens") or 0)
+        total = int(raw.get("total_tokens") or (prompt + completion))
+    except (TypeError, ValueError):
+        return None
+    if not (prompt or completion or total):
+        return None
+    pdet = raw.get("prompt_tokens_details")
+    cdet = raw.get("completion_tokens_details")
+    cached = raw.get("prompt_cache_hit_tokens")
+    if cached is None and isinstance(pdet, dict):
+        cached = pdet.get("cached_tokens")
+    reasoning = raw.get("reasoning_tokens")
+    if reasoning is None and isinstance(cdet, dict):
+        reasoning = cdet.get("reasoning_tokens")
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+        "cached_tokens": int(cached or 0),
+        "reasoning_tokens": int(reasoning or 0),
+    }
+
+
 def _build_payload(profile: dict, messages: list[dict], *, model: str,
                    temperature: float, max_tokens: int | None,
                    reasoning_effort: str | None, stream: bool) -> dict:
@@ -100,6 +136,12 @@ def _build_payload(profile: dict, messages: list[dict], *, model: str,
         "temperature": temperature,
         "stream": stream,
     }
+    if stream and profile.get("stream_usage"):
+        # Ask the provider to include its usage block on the final chunk. This
+        # adds no extra request — it is just a flag on the request we are
+        # already making, and both DeepSeek and Gemini's OpenAI layer support
+        # it (verified in their docs).
+        payload["stream_options"] = {"include_usage": True}
     if max_tokens is not None:
         payload["max_tokens"] = max_tokens
     if reasoning_effort is not None:
@@ -146,6 +188,7 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.7,
 
     finish_reason = None
     produced = False
+    usage_raw = None
 
     with requests.post(_endpoint(profile), headers=_headers(key), json=payload,
                        stream=True, timeout=config.LLM_TIMEOUT) as resp:
@@ -182,9 +225,15 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.7,
                 err = chunk["error"]
                 msg = err.get("message") if isinstance(err, dict) else err
                 raise RuntimeError(f"{label} error: {str(msg)[:500]}")
+            # The usage block rides on the final chunk. DeepSeek puts it on the
+            # last content chunk (with a finish_reason); Gemini's OpenAI layer
+            # may send a separate final chunk with an empty choices list — so
+            # read it before the choices check.
+            if isinstance(chunk.get("usage"), dict):
+                usage_raw = chunk["usage"]
             choices = chunk.get("choices") or []
             if not choices:
-                continue          # e.g. a trailing usage-only chunk
+                continue          # e.g. the trailing usage-only chunk
             choice = choices[0]
             piece = (choice.get("delta") or {}).get("content")
             if piece:
@@ -194,6 +243,16 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.7,
                 finish_reason = choice["finish_reason"]
 
     reason = (finish_reason or "").lower()
+    usage = _usage_snapshot(usage_raw)
+    if usage is not None:
+        # Record centrally so every call with a reported usage block counts —
+        # generation rounds, continuation/extension rounds, Spark, prompt
+        # tests, and internal image-judging/query-rewrite calls alike. Never
+        # let bookkeeping break the stream itself.
+        try:
+            config.record_llm_usage(profile["provider"], model_name, usage)
+        except Exception:
+            pass
     if meta is not None:
         meta.update({
             "provider": profile["provider"],
@@ -201,6 +260,7 @@ def stream_chat(messages: list[dict], *, temperature: float = 0.7,
             "model": model_name,
             "finish_reason": finish_reason,
             "truncated": reason in _TRUNCATED_REASONS,
+            "usage": usage,
             # A stream that ends without ANY terminal chunk never reported a
             # finish reason — the provider just closed the connection. Gemini's
             # OpenAI-compatible endpoint does this intermittently mid-word (seen

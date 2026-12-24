@@ -411,7 +411,7 @@ function syncFormat() {
       : "No PDF renderer on the server, so this opens a print-ready page — choose “Save as PDF” (turn on “Background graphics”).";
   } else if (fmt === "epub") {
     els.note.textContent = "An .epub file for e-readers — same look as the PDF, with a working table of contents." +
-      (pdfNative ? "" : " (No headless browser on the server, so any Mermaid diagrams stay as plain text.)");
+      (pdfNative ? "" : " (No headless browser on the server, so any diagrams/charts stay as plain text.)");
   } else if (fmt === "md") {
     els.note.textContent = "A .md file will download. Local images use absolute URLs to this server.";
   } else if (fmt === "pages") {

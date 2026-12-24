@@ -41,6 +41,7 @@ def _base(*, no_diagrams: bool = False, no_images: bool = False) -> str:
     if not no_diagrams:
         defaults.append(prompt_store.get("spark.defaults.diagram"))
         defaults.append(prompt_store.get("spark.defaults.diagram_size"))
+        defaults.append(prompt_store.get("spark.defaults.figure_caption"))
     defaults.append(prompt_store.get("spark.defaults.focused"))
 
     return prompts._frame(
