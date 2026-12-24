@@ -444,14 +444,14 @@
       "label": "Image frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "Use images sparingly — about one where it truly adds value. If the user asks for more images, comply — up to about eight."
+      "text": "Include about one image: write a fenced ```image-search request block (using the exact format from the image rule) where a photograph or illustration genuinely adds value to the section. Images are a separate requirement from diagrams and callouts — diagrams and callouts do NOT count as images, so include the image-search block in addition to them when those are also enabled. If the user asks for more images, comply — up to about eight."
     },
     "content.defaults.image_frequency.high": {
       "group": "Content",
       "label": "Image frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "Look for good opportunities to add images — two or three is fine where they'd genuinely help, up to about eight."
+      "text": "Look for good opportunities to add images using fenced ```image-search request blocks — include two or three where they genuinely help, up to about eight. Images are a separate requirement from diagrams and callouts — diagrams and callouts do NOT count as images, so include the image-search blocks in addition to them when those are also enabled."
     },
     "content.defaults.image_query_short": {
       "group": "Content",

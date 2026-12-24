@@ -9,6 +9,33 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 17:40 (images skipped when diagrams + callouts are both enabled)
+
+- Investigated the report that images stop generating when **images + callouts
+  + all diagram engines** are enabled together (images+callouts and
+  images+diagrams both worked). Reproduced against the scratch server with
+  `gemini-3.5-flash-lite`: in 6 all-features Medium runs, 3 generated **no**
+  ```image-search block at all (server logs showed no image-resolution attempt
+  because `_PLACEHOLDER_RE` never matched). The image rule and defaults were
+  present in the assembled prompt in every combination — no app-side omission
+  or resolver bug. Root cause is prompt instruction competition: the old
+  image-frequency text ("Use images sparingly — about one where it truly adds
+  value") read as optional and, once multiple diagram sections and callouts
+  were already present, the model often treated visual enrichment as satisfied
+  and skipped requesting an image. Context capacity is not the issue (~19,993
+  chars / ~4,998 prompt tokens vs a 1M window).
+- Fixed in `prompts.defaults.json` only (golden prompt text, as required):
+  `content.defaults.image_frequency.medium` now says **Include about one
+  image: write a fenced ```image-search request block ...** and both Medium and
+  High explicitly state that images are a separate requirement from diagrams
+  and callouts — diagrams/callouts do NOT count as images, so an image-search
+  block must be added in addition to them. Low remains unchanged/optional.
+  Verified the candidate wording 4/4 all-features Medium runs requested and
+  resolved an image, and the golden file after restart 3/3 (plus
+  images+callouts, images+diagrams and images-only still resolve 1/1 each).
+  `prompt_demo` golden check: 121 blocks, 54 testable, 0 failures. Synced the
+  golden file to `dist-portable/Rextbooks/` and restarted the dev server.
+
 ## 2026-12-24 16:55 (prompt config export/import + browser-cached custom palettes)
 
 - **Prompt config import/export** (`prompt_store.py`, `app.py`, `prompts-panel.js`,
