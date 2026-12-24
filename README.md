@@ -62,6 +62,11 @@ structured-block fences, callout syntax, `image-search` blocks, the Spark
 title line, the image judge's one-word verdict) — editing those can silently
 break that feature. The golden file is
 read at startup, so editing it by hand needs a server restart; overrides do not.
+**Export prompts** downloads your saved override configuration as a JSON file
+(only modified blocks are included, so unmodified blocks keep following the
+golden file on the destination machine); **Import prompts** replaces all current
+overrides from such a file — useful for moving between machines or keeping
+prompt versions.
 
 **Test a prompt before saving it.** Most prose-style blocks carry a **🧪 Test**
 button: it opens a dialog showing the golden text beside a fixed sample
@@ -206,6 +211,13 @@ Open <http://127.0.0.1:5000>.
   the other (the `.zip` carries the pictures too).
   (Books created before this existed have no owner and stay visible everywhere — on a
   hosted instance the disk is wiped on each deploy, so none survive there.)
+- **Custom export palettes survive a server wipe** — palettes you create in the
+  Export dialog are saved to `local_settings.json` on the server *and* mirrored in
+  this browser's IndexedDB vault (`static/js/local-store.js`). If the server loses
+  them after a redeploy/spin-down, the next Export-panel open pushes them back
+  with their original keys via `POST /api/palettes/restore`, so books set to a
+  custom palette keep matching. Deleting a palette removes both copies. Like
+  books, the vault copy is per-browser.
 - **Books survive a server wipe** — every book the browser has opened or edited is
   also mirrored in the browser itself (IndexedDB, `static/js/local-store.js`). Saves
   are written there *before* the network call, so an edit still lands if the save

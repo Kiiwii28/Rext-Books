@@ -346,6 +346,48 @@ def api_save_prompts():
     return jsonify({"blocks": _prompt_blocks_payload(), "warnings": warnings})
 
 
+@app.get("/api/prompts/export")
+def api_export_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
+    payload = prompt_store.export_config()
+    resp = jsonify(payload)
+    resp.headers["Content-Disposition"] = (
+        f'attachment; filename="rextbooks-prompts-{time.strftime("%Y-%m-%d")}.json"'
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/prompts/import")
+def api_import_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Upload a Rextbooks prompt config JSON file."}), 400
+    fmt = data.get("format")
+    if fmt is not None and fmt != prompt_store.EXPORT_FORMAT:
+        return jsonify({"error": f"Unrecognised prompt config format: {fmt!r}"}), 400
+    if isinstance(data.get("blocks"), dict):
+        source = data["blocks"]
+    elif isinstance(data.get("overrides"), dict):
+        source = data["overrides"]
+    elif any(k in data for k in ("format", "version", "exportedAt")):
+        return jsonify({"error": "Prompt config has no 'blocks' object."}), 400
+    else:
+        source = data
+    warnings, unknown, saved = prompt_store.replace_overrides(source)
+    return jsonify({
+        "blocks": _prompt_blocks_payload(),
+        "warnings": warnings,
+        "unknown": unknown,
+        "imported": saved,
+    })
+
+
 @app.post("/api/prompts/reset")
 def api_reset_prompts():
     denied = _admin_only()
@@ -512,6 +554,20 @@ def api_create_palette():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"key": key, "palette": palette}), 201
+
+
+@app.post("/api/palettes/restore")
+def api_restore_palette():
+    """Put a browser-cached custom palette back after the server lost it
+    (redeploy / spin-down), mirroring the books' /api/books/restore. Only
+    fills a gap: an existing palette with the same key is returned untouched."""
+    data = request.get_json(silent=True) or {}
+    try:
+        key, palette, restored = palettes.restore_custom(
+            data.get("key"), data.get("palette") or {})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"key": key, "palette": palette, "restored": restored})
 
 
 @app.delete("/api/palettes/<key>")

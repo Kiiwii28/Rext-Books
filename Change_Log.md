@@ -9,6 +9,32 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 16:55 (prompt config export/import + browser-cached custom palettes)
+
+- **Prompt config import/export** (`prompt_store.py`, `app.py`, `prompts-panel.js`,
+  `api.js`, `templates/index.html`, `main.js`, `style.css`): new admin-only
+  `GET /api/prompts/export` returns `{format:"rextbooks-prompts", version:1,
+  exportedAt, blocks}` containing the saved sparse overrides (filename
+  `rextbooks-prompts-YYYY-MM-DD.json`); `POST /api/prompts/import` replaces all
+  overrides from that format (also accepts `{overrides: …}` or a raw `{key: text}`
+  map), skipping unknown ids with warnings and omitting values equal to the current
+  golden text so full snapshots from another version still honour local defaults.
+  Settings → Prompts gets **Export prompts** / **Import prompts** buttons (import
+  confirms first, reports imported count/warnings/unknown ids, refreshes the panel;
+  export notes if unsaved edits were excluded). Verified admin gating (anon 403),
+  export/import round-trip, replace semantics, unknown keys, golden-equal clearing,
+  blank values, raw map and `{text: ...}` object values.
+- **Custom palette browser persistence** (`local-store.js`, `export-panel.js`,
+  `palettes.py`, `app.py`, `api.js`): IndexedDB DB bumped to v2 with a `palettes`
+  object store; every created/seen custom palette is mirrored in the browser and
+  removed on delete. Opening the Export panel now restores any browser-cached
+  custom palette the server lost (redeploy/spin-down) via new
+  `POST /api/palettes/restore` (`palettes.restore_custom`, gap-fill only, keeps
+  original key/created timestamp, validates key/_clean colours, respects
+  MAX_CUSTOM), and caches server-side customs. Verified restore endpoint
+  create/delete/restore/invalid cases and local-store put/list/remove in a real
+  browser; export-panel/prompts-panel modules load cleanly.
+
 ## 2026-12-24 16:47 (reverted duplicate-callout demotion)
 
 - Removed the render-time duplicate-callout suppression added at 16:27:

@@ -23,11 +23,14 @@ import contextlib
 import json
 import re
 import threading
+from datetime import datetime, timezone
 
 from config import BASE_DIR
 
 DEFAULTS_FILE = BASE_DIR / "prompts.defaults.json"
 LOCAL_FILE = BASE_DIR / "prompts.local.json"
+EXPORT_FORMAT = "rextbooks-prompts"
+EXPORT_VERSION = 1
 
 _lock = threading.Lock()
 _overrides_cache: tuple[float, dict] | None = None
@@ -161,6 +164,54 @@ def check_placeholders(key: str, text: str) -> list[str]:
     if got - want:
         problems.append("unknown placeholder(s): " + ", ".join(sorted(got - want)))
     return problems
+
+
+def overrides() -> dict[str, str]:
+    """A copy of the saved sparse overrides, sorted by block id."""
+    return dict(sorted(_load_overrides().items()))
+
+
+def export_config() -> dict:
+    """Portable prompt-config payload containing only the user's overrides
+    (blocks not listed use the golden defaults)."""
+    return {
+        "format": EXPORT_FORMAT,
+        "version": EXPORT_VERSION,
+        "exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "blocks": overrides(),
+    }
+
+
+def replace_overrides(updates: dict) -> tuple[list[str], list[str], int]:
+    """Replace ALL saved overrides with a validated config (used by Import).
+
+    Values equal to the current golden text are omitted rather than written as
+    pointless overrides, so importing a full snapshot from another version
+    still lets the local golden file supply unchanged blocks. Unknown ids and
+    non-string values are skipped and reported back as warnings. Returns
+    ``(warnings, unknown_keys, saved_count)``."""
+    unknown: list[str] = []
+    warnings: list[str] = []
+    new: dict[str, str] = {}
+    for key in sorted(updates):
+        value = updates[key]
+        if isinstance(value, dict):
+            value = value.get("text")
+        if not isinstance(value, str):
+            unknown.append(str(key))
+            continue
+        if key not in _BLOCKS:
+            unknown.append(str(key))
+            continue
+        text = value.replace("\r\n", "\n")
+        if not text.strip():
+            continue
+        if text.strip() == _BLOCKS[key]["text"].strip():
+            continue
+        warnings += [f"{key}: {p}" for p in check_placeholders(key, text)]
+        new[key] = text
+    _write_overrides(new)
+    return warnings, sorted(set(unknown)), len(new)
 
 
 def set_overrides(updates: dict[str, str]) -> list[str]:

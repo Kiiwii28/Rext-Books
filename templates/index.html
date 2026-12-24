@@ -590,6 +590,9 @@
               image-search blocks, the Spark title line, the image judge's one-word
               verdict); editing those can silently break that feature. Blocks with a 🧪
               Test button can be tried out on a sample request before you save.
+              Use <b>Export prompts</b> to save your modified blocks as a JSON file, and
+              <b>Import prompts</b> to replace your overrides from one — handy for moving
+              between machines or keeping prompt versions.
             </p>
             <div id="prompts-groups" class="segmented tab-strip prompt-groups" role="tablist"
                  aria-label="Prompt groups"></div>
@@ -597,10 +600,13 @@
               <input id="prompts-filter" type="search" placeholder="Filter prompts…"
                      autocomplete="off" spellcheck="false" />
               <div class="prompts-actions">
+                <button id="prompts-import" class="btn ghost sm" type="button">Import prompts</button>
+                <button id="prompts-export" class="btn ghost sm" type="button">Export prompts</button>
                 <button id="prompts-save" class="btn primary sm" type="button">Save prompts</button>
                 <button id="prompts-reset-all" class="btn ghost sm" type="button">Reset all</button>
               </div>
             </div>
+            <input id="prompts-import-file" type="file" accept=".json,application/json" hidden />
             <div id="prompts-status" class="ai-status" hidden></div>
             <div id="prompts-list" class="prompts-list"></div>
 

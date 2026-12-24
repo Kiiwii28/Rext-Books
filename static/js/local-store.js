@@ -10,8 +10,9 @@
 // storage disabled), so the app behaves exactly as it did before.
 
 const DB_NAME = "rextbooks-vault";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = "books";
+const PALETTE_STORE = "palettes";
 
 let dbPromise = null;
 
@@ -30,6 +31,9 @@ function openDb() {
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(PALETTE_STORE)) {
+        db.createObjectStore(PALETTE_STORE, { keyPath: "key" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => resolve(null);
@@ -39,18 +43,18 @@ function openDb() {
 }
 
 /** Run one request in its own transaction; resolves to its result (or null). */
-async function run(mode, fn) {
+async function run(mode, fn, storeName = STORE) {
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
     let tx;
     try {
-      tx = db.transaction(STORE, mode);
+      tx = db.transaction(storeName, mode);
     } catch {
       return resolve(null);
     }
     let value = null;
-    const req = fn(tx.objectStore(STORE));
+    const req = fn(tx.objectStore(storeName));
     if (req) req.onsuccess = () => { value = req.result ?? null; };
     tx.oncomplete = () => resolve(value);
     tx.onerror = () => resolve(null);
@@ -91,4 +95,27 @@ export async function listBooks() {
 
 export async function removeBook(id) {
   return (await run("readwrite", (os) => os.delete(id))) !== null;
+}
+
+/** Cache a custom export palette in this browser. Same idea as books: the
+ *  server's local_settings.json is wiped on a redeploy, so a palette the user
+ *  made here is mirrored locally and pushed back on the next Export-panel open. */
+export async function putPalette(key, palette) {
+  if (!key || !palette) return false;
+  const record = {
+    key,
+    cachedAt: new Date().toISOString(),
+    palette: { ...palette, custom: true },
+  };
+  return (await run("readwrite", (os) => os.put(record), PALETTE_STORE)) !== null;
+}
+
+/** Every cached custom palette as `{key, ...palette}` objects. */
+export async function listPalettes() {
+  const all = (await run("readonly", (os) => os.getAll(), PALETTE_STORE)) || [];
+  return all.map((rec) => ({ ...(rec.palette || {}), key: rec.key }));
+}
+
+export async function removePalette(key) {
+  return (await run("readwrite", (os) => os.delete(key), PALETTE_STORE)) !== null;
 }

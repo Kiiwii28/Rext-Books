@@ -51,6 +51,11 @@ export const createPalette = (palette) =>
   }).then(j);
 export const deletePalette = (key) =>
   fetch(`/api/palettes/${encodeURIComponent(key)}`, { method: "DELETE" }).then(j);
+export const restorePalette = (key, palette) =>
+  fetch("/api/palettes/restore", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, palette }),
+  }).then(j);
 export const getHealth = () => fetch("/health").then(j);
 
 export const getSettings = () => fetch("/api/settings").then(j);
@@ -93,6 +98,12 @@ export const resetPrompts = (keys) =>
   fetch("/api/prompts/reset", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(keys ? { keys } : {}),
+  }).then(j);
+export const exportPrompts = () => fetch("/api/prompts/export").then(j);
+export const importPrompts = (config) =>
+  fetch("/api/prompts/import", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
   }).then(j);
 export const previewPrompt = (payload) =>
   fetch("/api/prompts/preview", {

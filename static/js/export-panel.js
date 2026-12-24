@@ -2,8 +2,10 @@
 // palette, and which parts of the book to actually include, then download.
 
 import * as store from "./store.js";
+import * as vault from "./local-store.js";
 import {
-  getPalettes, createPalette, deletePalette, getHealth, getSettings, saveSettings, exportHref, printHref,
+  getPalettes, createPalette, deletePalette, restorePalette, getHealth, getSettings,
+  saveSettings, exportHref, printHref,
 } from "./api.js";
 
 const TYPE_ICON = { heading: "H", subheading: "S", section: "¶" };
@@ -210,6 +212,25 @@ function excludedIds() {
 
 async function loadPalettes() {
   try { palettes = await getPalettes(); } catch { palettes = {}; }
+  // The server's local_settings.json is ephemeral on the hosted instance. Any
+  // custom palette this browser has seen is mirrored in IndexedDB; if the
+  // server lost it, push it back with its original key (so books set to it
+  // still match), then cache any server-side customs this browser hasn't seen.
+  const cached = await vault.listPalettes();
+  for (const p of cached) {
+    if (!p.key || palettes[p.key]) continue;
+    try {
+      const res = await restorePalette(p.key, p);
+      if (res && res.palette) palettes[p.key] = res.palette;
+    } catch (err) {
+      console.warn("[palette vault] could not restore", p.key, err);
+    }
+  }
+  for (const [key, p] of Object.entries(palettes)) {
+    if (p.custom) {
+      try { await vault.putPalette(key, p); } catch { /* vault unavailable */ }
+    }
+  }
   renderSwatches();
 }
 
@@ -288,6 +309,7 @@ async function removePalette(key, label) {
     return;
   }
   delete palettes[key];
+  await vault.removePalette(key);   // or it would be restored on the next open
   if (store.getSetting("palette") === key) store.setSetting("palette", DEFAULT_PALETTE);
   renderSwatches();
 }
@@ -375,6 +397,7 @@ async function saveDraft() {
   try {
     const { key, palette } = await createPalette({ label, ...draft });
     palettes[key] = palette;
+    try { await vault.putPalette(key, palette); } catch { /* vault unavailable */ }
     store.setSetting("palette", key);
     closeEditor();
     renderSwatches();

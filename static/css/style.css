@@ -1803,7 +1803,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
   border: 1px solid var(--line-strong); border-radius: 6px;
   background: var(--glass-solid); color: var(--ink);
 }
-.prompts-actions { display: flex; gap: 6px; margin-left: auto; }
+.prompts-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .prompts-list {
   display: flex; flex-direction: column; gap: 12px;
   max-height: 46vh; overflow-y: auto; padding-right: 4px;

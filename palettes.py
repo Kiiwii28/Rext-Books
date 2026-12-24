@@ -96,6 +96,28 @@ def delete_custom(key: str) -> bool:
     return config.delete_custom_palette(key)
 
 
+def restore_custom(key: str, raw: dict) -> tuple[str, dict, bool]:
+    """Restore one browser-cached custom palette, only if missing on the
+    server. Same id/key so a book's saved palette setting keeps matching.
+    Returns ``(key, palette, restored)``; raises ValueError on invalid input."""
+    if not isinstance(key, str) or not re.fullmatch(r"custom-[A-Za-z0-9_-]{1,64}", key):
+        raise ValueError("Invalid custom palette key.")
+    p = _clean(raw)
+    if p is None:
+        raise ValueError("A palette needs a name and a #RRGGBB colour for every role.")
+    existing = custom_palettes().get(key)
+    if existing:
+        return key, existing, False
+    if len(config.get_custom_palettes()) >= MAX_CUSTOM:
+        raise ValueError(f"You can keep up to {MAX_CUSTOM} custom palettes — delete one first.")
+    created = raw.get("created") if isinstance(raw, dict) else None
+    if not isinstance(created, (int, float)) or isinstance(created, bool):
+        created = time.time()
+    stored = {**p, "created": created}
+    config.save_custom_palette(key, stored)
+    return key, {**p, "custom": True, "created": created}, True
+
+
 def get(name: str | None) -> dict[str, str]:
     if name and name.startswith(CUSTOM_PREFIX):
         p = custom_palettes().get(name)

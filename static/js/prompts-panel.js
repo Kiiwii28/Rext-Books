@@ -4,7 +4,9 @@
 // sparse overrides in prompts.local.json. "Reset" deletes an override so the
 // block falls back to whatever the golden file currently says.
 
-import { getPrompts, savePrompts, resetPrompts, previewPrompt } from "./api.js";
+import {
+  getPrompts, savePrompts, resetPrompts, previewPrompt, exportPrompts, importPrompts,
+} from "./api.js";
 import { TONES, DEPTHS } from "./prompts.js";
 import { openPromptTest } from "./prompt-test.js";
 
@@ -27,6 +29,9 @@ export function mountPromptsPanel(refs) {
 
   els.saveBtn.addEventListener("click", save);
   els.resetAll.addEventListener("click", resetAll);
+  els.exportBtn.addEventListener("click", exportConfig);
+  els.importBtn.addEventListener("click", () => els.importFile.click());
+  els.importFile.addEventListener("change", onImportFile);
   els.filter.addEventListener("input", () => { filterText = els.filter.value.trim().toLowerCase(); render(); });
   els.previewRun.addEventListener("click", runPreview);
 
@@ -238,6 +243,72 @@ async function resetAll() {
     setStatus("All prompts reset to the golden text.", "ok");
   } catch (err) {
     setStatus(String(err.message || err), "err");
+  }
+}
+
+async function exportConfig() {
+  els.exportBtn.disabled = true;
+  setStatus("Preparing prompt export…", "busy");
+  try {
+    const config = await exportPrompts();
+    const count = Object.keys(config.blocks || {}).length;
+    const blob = new Blob([JSON.stringify(config, null, 2) + "\n"], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rextbooks-prompts-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const unsaved = Object.keys(collectChanges()).length > 0;
+    setStatus(
+      `Exported ${count} modified prompt${count === 1 ? "" : "s"}`
+      + (unsaved ? " (saved config only — click Save prompts to include unsaved edits)." : "."),
+      unsaved ? "err" : "ok",
+    );
+  } catch (err) {
+    setStatus(String(err.message || err), "err");
+  } finally {
+    els.exportBtn.disabled = false;
+  }
+}
+
+async function onImportFile(e) {
+  const file = e.target.files[0];
+  e.target.value = "";      // allow re-importing the same file
+  if (!file) return;
+  let config;
+  try {
+    config = JSON.parse(await file.text());
+  } catch {
+    setStatus("That file is not valid JSON.", "err");
+    return;
+  }
+  if (!confirm(`Import prompt configuration from “${file.name}”? This replaces all current prompt overrides.`)) return;
+  els.importBtn.disabled = true;
+  setStatus("Importing prompts…", "busy");
+  try {
+    const res = await importPrompts(config);
+    blocks = res.blocks || [];
+    loaded = true;
+    fillGroups();
+    render();
+    const notes = [];
+    if ((res.warnings || []).length) notes.push(res.warnings.join("; "));
+    if ((res.unknown || []).length) {
+      const shown = res.unknown.slice(0, 5).join(", ");
+      notes.push(`ignored ${res.unknown.length} unknown block${res.unknown.length === 1 ? "" : "s"}: ${shown}${res.unknown.length > 5 ? "…" : ""}`);
+    }
+    setStatus(
+      `Imported ${res.imported || 0} prompt override${res.imported === 1 ? "" : "s"}. Applies to the next generation.`
+      + (notes.length ? " Note: " + notes.join(" | ") : ""),
+      notes.length ? "err" : "ok",
+    );
+  } catch (err) {
+    setStatus(String(err.message || err), "err");
+  } finally {
+    els.importBtn.disabled = false;
   }
 }
 
