@@ -193,9 +193,8 @@ Open <http://127.0.0.1:5000>.
   blockquote). Markdown export keeps the raw syntax, so the same callouts render
   with your Obsidian Callout Manager setup. Callout text does not count toward the
   Length word target. The registry lives in `callouts.py` and
-  `prompts.defaults.json`. The renderer also enforces one callout per type: a
-  repeated type is demoted to an ordinary blockquote with its heading and body
-  preserved rather than being styled as a second callout.
+  `prompts.defaults.json`. The prompt asks for each type at most once; if the
+  model repeats a type anyway, it still renders as a normal callout.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
   or add a link. Files are stored under `books/assets/<bookId>/`.
 - **Books are private to your browser** — every book is stamped with an id kept in

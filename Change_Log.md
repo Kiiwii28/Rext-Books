@@ -9,6 +9,18 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-24 16:47 (reverted duplicate-callout demotion)
+
+- Removed the render-time duplicate-callout suppression added at 16:27:
+  `callouts._demote_duplicate_callout` and the `seen_types` tracking in
+  `apply_callouts` are gone. Repeated callout types now render as normal styled
+  callouts again, and the prompt rule saying not to repeat a type is unchanged.
+  Reason: the user prefers consistent callout styling even when the model
+  repeats a type, rather than having a repeat silently become a plain
+  blockquote. Verified two `note` + two `attention` callouts render as four
+  styled callouts (0 demotions, all text preserved); `strip_callouts` word-count
+  behavior unchanged. Docs updated and portable copy re-synced/compiled.
+
 ## 2026-12-24 16:27 (disabled-engine leaks, callout duplicates, Vega guardrails & structured-block export parity)
 
 - **Disabled diagram engines could still be suggested** (`prompts.defaults.json`,
