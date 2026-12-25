@@ -535,6 +535,358 @@ def _vega_channel_type(channel) -> str:
     return str(channel.get("type") or "").strip().lower()
 
 
+_VEGA_VALUE_NAME_HINTS = (
+    "value", "score", "capacity", "ability", "index", "rate", "count", "amount",
+    "percent", "percentage", "mean", "median", "total", "sales", "number",
+    "measure", "level", "theta", "radius",
+)
+_VEGA_SERIES_NAME_HINTS = (
+    "type", "domain", "series", "category", "group", "kind", "class", "label",
+    "name", "intelligence", "variable", "metric", "condition",
+)
+_VEGA_AXIS_NAME_HINTS = (
+    "x", "age", "year", "time", "date", "period", "day", "month", "week",
+    "hour", "chronological", "stage", "step",
+)
+_VEGA_NUMERIC_STRING = re.compile(r"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$")
+
+
+def _vega_norm_name(name) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(name or "").lower())
+
+
+def _vega_tokens(name) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", str(name or "").lower()))
+
+
+def _vega_field_names(rows: list[dict]) -> list[str]:
+    return sorted({k for r in rows if isinstance(r, dict) for k in r.keys()})
+
+
+def _vega_resolve_field(name, fields: list[str]) -> str | None:
+    """Exact field match, then a case/space/punctuation-insensitive match."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if name in fields:
+        return name
+    target = _vega_norm_name(name)
+    if not target:
+        return None
+    for field in fields:
+        if _vega_norm_name(field) == target:
+            return field
+    return None
+
+
+def _vega_is_number(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return isinstance(value, str) and bool(_VEGA_NUMERIC_STRING.match(value.strip()))
+
+
+def _vega_field_is_numeric(rows: list[dict], field: str | None) -> bool:
+    if not field:
+        return False
+    seen = False
+    for row in rows:
+        if not isinstance(row, dict) or field not in row:
+            continue
+        value = row.get(field)
+        if value is None:
+            continue
+        seen = True
+        if not _vega_is_number(value):
+            return False
+    return seen
+
+
+def _vega_pick_field(candidates: list[str], channel: str, chdef: dict,
+                     *, kind: str) -> str | None:
+    """Pick the most plausible data field for a broken encoding channel.
+
+    A small model that renamed its data keys still usually leaves clues in
+    the channel title/field text ("Cognitive Capacity Index" vs a numeric
+    ``Capacity`` column; "Intelligence Type" vs a categorical ``Domain``
+    column). Score those, then fall back to common role words and a stable
+    field-name order. Only used when the written field does not exist (or is
+    the wrong shape), so a valid chart is never touched."""
+    if not candidates:
+        return None
+    def score(field: str) -> float:
+        hints = (_vega_tokens(channel) | _vega_tokens(chdef.get("title"))
+                 | _vega_tokens(chdef.get("field")))
+        score = 2.0 * len(hints & _vega_tokens(field))
+        nf = _vega_norm_name(field)
+        for label in (chdef.get("title"), chdef.get("field")):
+            nl = _vega_norm_name(label)
+            if nf and nl and (nf in nl or nl in nf):
+                score += 1.0
+        lower = str(field).lower()
+        expected = (_VEGA_AXIS_NAME_HINTS if kind == "axis"
+                    else _VEGA_SERIES_NAME_HINTS if kind == "category"
+                    else _VEGA_VALUE_NAME_HINTS)
+        if any(h in lower or h in _vega_tokens(field) for h in expected):
+            score += 0.75
+        return score
+    return sorted(candidates, key=lambda f: (-score(f), str(f)))[0]
+
+
+def _vega_mark_type(spec: dict) -> str:
+    mark = spec.get("mark")
+    if isinstance(mark, str):
+        return mark.strip().lower()
+    if isinstance(mark, dict) and isinstance(mark.get("type"), str):
+        return mark["type"].strip().lower()
+    return ""
+
+
+def _repair_vega_data(spec: dict) -> dict:
+    """Repair a broken single-view inline-data Vega-Lite spec.
+
+    Small models sometimes write a table in *wide* form (one row per x with
+    several numeric series columns) but then reference fields that do not
+    exist, or write a ``fold`` transform whose ``as`` names are reversed or
+    misspelled. Vega-Lite then draws axes and an empty legend with no marks.
+    This executes valid fold transforms server-side, folds wide numeric
+    columns into tidy ``series``/``value`` rows when a value channel points
+    at a missing field, and maps missing channels to the best matching data
+    column (by title/field words and numeric/categorical shape). Valid specs
+    come back untouched apart from folding any fold transform into plain
+    rows, which renders identically.
+    """
+    enc = spec.get("encoding")
+    if not isinstance(enc, dict):
+        return spec
+    if any(k in spec for k in _VEGA_FRAME_KEYS) or "layer" in spec:
+        return spec
+    data = spec.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("values"), list):
+        return spec
+    rows = [r for r in data["values"] if isinstance(r, dict)]
+    if not rows:
+        return spec
+    fields = _vega_field_names(rows)
+    changed = False
+
+    def set_data(new_rows: list[dict]) -> None:
+        nonlocal rows, fields, changed
+        rows = new_rows
+        fields = _vega_field_names(rows)
+        data["values"] = rows
+        changed = True
+
+    def field_numeric(field: str | None) -> bool:
+        return _vega_field_is_numeric(rows, field)
+
+    def set_channel(ch: str, field: str, *, ctype: str | None = None) -> None:
+        nonlocal changed
+        d = enc.get(ch)
+        if not isinstance(d, dict):
+            d = {}
+            enc[ch] = d
+        d["field"] = field
+        if ctype:
+            d["type"] = ctype
+        changed = True
+
+    # Execute a fold transform ourselves, turning its output columns into real
+    # rows. A valid fold + matching encoding renders identically but no longer
+    # depends on Vega-Lite interpreting the transform; a malformed one is
+    # dropped and picked up by the wide-data repair below.
+    fold_derived: tuple[str, str] | None = None
+    transforms = spec.get("transform")
+    if isinstance(transforms, dict):
+        transforms = [transforms]
+    if isinstance(transforms, list) and any(
+            isinstance(t, dict) and "fold" in t for t in transforms):
+        kept: list = []
+        for t in transforms:
+            if isinstance(t, dict) and "fold" in t:
+                fold_fields = t.get("fold")
+                resolved_fold = []
+                if isinstance(fold_fields, list) and fold_fields:
+                    resolved_fold = [_vega_resolve_field(f, fields)
+                                     for f in fold_fields if isinstance(f, str)]
+                if (isinstance(fold_fields, list) and resolved_fold
+                        and len(resolved_fold) == len(fold_fields)
+                        and all(resolved_fold)):
+                    as_names = t.get("as") if isinstance(t.get("as"), list) else []
+                    key_name = (as_names[0].strip()
+                                if len(as_names) > 0 and isinstance(as_names[0], str)
+                                and as_names[0].strip() else "key")
+                    val_name = (as_names[1].strip()
+                                if len(as_names) > 1 and isinstance(as_names[1], str)
+                                and as_names[1].strip() else "value")
+                    if _vega_norm_name(key_name) == _vega_norm_name(val_name):
+                        key_name, val_name = "key", "value"
+                    keep = [f for f in fields if f not in resolved_fold]
+                    folded = []
+                    for row in rows:
+                        base = {k: row.get(k) for k in keep}
+                        for src_field in resolved_fold:
+                            item = dict(base)
+                            item[key_name] = src_field
+                            item[val_name] = row.get(src_field)
+                            folded.append(item)
+                    fold_derived = (key_name, val_name)
+                    set_data(folded)
+                    continue
+                changed = True       # malformed fold: drop it
+                continue
+            kept.append(t)
+        if kept:
+            spec["transform"] = kept
+        else:
+            spec.pop("transform", None)
+
+    # Resolve every encoding field (exact, then normalized name)
+    resolved: dict[str, str] = {}
+    missing_fields: dict[str, str] = {}
+    for ch, d in list(enc.items()):
+        if not isinstance(d, dict):
+            continue
+        f = d.get("field")
+        if not isinstance(f, str) or not f.strip():
+            continue
+        actual = _vega_resolve_field(f, fields)
+        if actual:
+            if actual != f:
+                d["field"] = actual
+                changed = True
+            resolved[ch] = actual
+        else:
+            missing_fields[ch] = f
+
+    mark_type = _vega_mark_type(spec)
+    value_ch: str | None = None
+    axis_ch: str | None = None
+    if mark_type in ("bar", "point"):
+        xf, yf = resolved.get("x"), resolved.get("y")
+        if xf and field_numeric(xf) and yf and not field_numeric(yf):
+            value_ch, axis_ch = "x", "y"
+        elif "y" in enc:
+            value_ch, axis_ch = "y", "x"
+        elif "x" in enc:
+            value_ch, axis_ch = "x", "y"
+    elif "y" in enc:
+        value_ch, axis_ch = "y", "x"
+    elif "theta" in enc:
+        value_ch = "theta"
+    elif "radius" in enc:
+        value_ch = "radius"
+
+    # If the x field itself is missing, recover it before deciding wide/long.
+    if "x" in enc and "x" in missing_fields:
+        used = {resolved.get(k) for k in ("y", "theta", "radius", "color") if resolved.get(k)}
+        candidates = [f for f in fields if f not in used]
+        pick = _vega_pick_field(candidates, "x", enc.get("x") or {}, kind="axis")
+        if pick:
+            set_channel("x", pick, ctype=None)
+            resolved["x"] = pick
+            missing_fields.pop("x", None)
+
+    axis_exclude = resolved.get(axis_ch) if axis_ch else None
+    val_bad = bool(value_ch) and (
+        resolved.get(value_ch) is None or not field_numeric(resolved.get(value_ch))
+    )
+    color_channel = isinstance(enc.get("color"), dict)
+    color_bad = color_channel and (
+        resolved.get("color") is None or resolved.get("color") not in fields
+    )
+
+    if value_ch and val_bad:
+        numeric_fields = [f for f in fields if field_numeric(f)]
+        if fold_derived:
+            key_name, val_name = fold_derived
+            vpick = val_name if field_numeric(val_name) else None
+            if vpick is None:
+                candidates = [f for f in numeric_fields if f != axis_exclude]
+                vpick = _vega_pick_field(candidates, value_ch, enc.get(value_ch) or {},
+                                         kind="value")
+            if vpick:
+                set_channel(value_ch, vpick, ctype="quantitative")
+                resolved[value_ch] = vpick
+                missing_fields.pop(value_ch, None)
+            if color_channel:
+                cf = resolved.get("color")
+                if (cf is None or cf == vpick) and key_name in fields and not field_numeric(key_name):
+                    set_channel("color", key_name, ctype="nominal")
+                    resolved["color"] = key_name
+                    missing_fields.pop("color", None)
+        else:
+            candidates = [f for f in numeric_fields if f != axis_exclude]
+            if len(candidates) >= 2 and mark_type in ("line", "area", "bar", "point"):
+                # Wide table: one row per x with several numeric series columns.
+                # Fold them into tidy series/value rows so a line/area/bar can
+                # actually draw every series.
+                keep = [f for f in fields if f not in candidates]
+                used_names = set(keep)
+                key_name = next((n for n in ("series", "Series", "key", "group")
+                                 if n not in used_names), "series")
+                val_name = next((n for n in ("value", "Value", "score")
+                                 if n not in used_names and n != key_name), "value")
+                folded = []
+                for row in rows:
+                    base = {k: row.get(k) for k in keep}
+                    for series_field in candidates:
+                        item = dict(base)
+                        item[key_name] = series_field
+                        item[val_name] = row.get(series_field)
+                        folded.append(item)
+                old_color = resolved.get("color")
+                set_data(folded)
+                set_channel(value_ch, val_name, ctype="quantitative")
+                resolved[value_ch] = val_name
+                missing_fields.pop(value_ch, None)
+                if color_channel:
+                    if old_color is None or old_color in candidates or old_color not in fields:
+                        set_channel("color", key_name, ctype="nominal")
+                        resolved["color"] = key_name
+                        missing_fields.pop("color", None)
+                elif len(candidates) > 1:
+                    enc["color"] = {"field": key_name, "type": "nominal", "title": "Series"}
+                    resolved["color"] = key_name
+                    changed = True
+            elif candidates:
+                # Long/tidy table: map the value channel to the remaining
+                # numeric column.
+                vpick = _vega_pick_field(candidates, value_ch, enc.get(value_ch) or {},
+                                         kind="value")
+                set_channel(value_ch, vpick, ctype="quantitative")
+                resolved[value_ch] = vpick
+                missing_fields.pop(value_ch, None)
+
+    # A colour channel that still points at a missing field gets a categorical
+    # column (or the fold's key column), which restores the per-series legend.
+    if color_channel and (resolved.get("color") is None or resolved.get("color") not in fields):
+        used = {resolved.get(k) for k in ("x", "y", "theta", "radius", value_ch)
+                if resolved.get(k)}
+        candidates = [f for f in fields if not field_numeric(f) and f not in used]
+        if not candidates and fold_derived and fold_derived[0] in fields:
+            candidates = [fold_derived[0]]
+        pick = _vega_pick_field(candidates, "color", enc.get("color") or {},
+                                kind="category")
+        if pick:
+            set_channel("color", pick, ctype="nominal")
+            resolved["color"] = pick
+            missing_fields.pop("color", None)
+
+    # If a fold's reversed ``as`` put the numeric values in the colour channel
+    # and the series names in the value channel, the value repair above has
+    # already fixed y; swap colour onto the key column as well.
+    if fold_derived:
+        key_name, val_name = fold_derived
+        if (color_channel and key_name in fields and not field_numeric(key_name)
+                and resolved.get("color") == val_name):
+            set_channel("color", key_name, ctype="nominal")
+            resolved["color"] = key_name
+            missing_fields.pop("color", None)
+
+    return spec
+
+
 def _vega_fix_bar_encoding(enc: dict, mark_type: str) -> None:
     """Repair the two Vega-Lite mistakes small models make most often with
     bar charts: a truncated value axis (bars have a zero baseline, so a
@@ -618,6 +970,7 @@ def _normalise_vega_spec(spec: dict) -> dict:
         # `resolve` is only meaningful on facet/concat specs; leaving it on a
         # single view is invalid (a common model copy-paste).
         spec.pop("resolve", None)
+    _repair_vega_data(spec)
     _vega_fix_view(spec)
     return spec
 

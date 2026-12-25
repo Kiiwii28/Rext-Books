@@ -202,6 +202,16 @@ Open <http://127.0.0.1:5000>.
   model repeats a type anyway, it still renders as a normal callout.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
   or add a link. Files are stored under `books/assets/<bookId>/`.
+- **Independent enrichment quotas** — images, diagrams and callouts each have
+  exact frequency ranges that do not change with the **Length** setting or with
+  the other categories' frequencies: images and diagrams are Low 1–2 / Medium
+  2–4 / High 4–6, and callouts are Low 1–2 / Medium 3–5 / High 5–7. The system
+  prompt gives them their own `INDEPENDENT ENRICHMENT QUOTAS` section (separate
+  from the style/Length defaults), and `app.py` enforces them after generation:
+  it counts image-search blocks, rendered diagrams and rendered callouts, and
+  if any enabled count is outside its range, runs up to three full-text
+  `shared.quota_repair` feedback rounds before resolving images. The Length
+  extension request is told to keep all existing enrichment counts unchanged.
 - **Books are private to your browser** — every book is stamped with an id kept in
   your browser's signed cookie, and the API only ever lists/opens/deletes books
   with that id. Opening the hosted app on another device is therefore a clean
@@ -225,9 +235,14 @@ Open <http://127.0.0.1:5000>.
   erases the container's disk) is pushed back on the next page load — same ids, same
   content, with a `[vault] wrote N book(s) back to the server` line in the console.
   Deleting a book clears it from both places, so it can't come back. Limits: the copy
-  is per-browser (another device or a cleared site-data cache has nothing to restore),
-  and uploaded image *files* under `books/assets/` are not mirrored — remote images
-  (Wikimedia/Pexels) come back fine, local uploads may need re-adding.
+  is per-browser (another device or a cleared site-data cache has nothing to restore).
+- **Images survive a server wipe too** — every image the browser shows (generated
+  Wikimedia/Pexels picks and local uploads under `books/assets/`) is mirrored in a
+  third IndexedDB store. When a book is opened or restored, any cached image the
+  server has lost is pushed back under its original filename via
+  `POST /api/books/<id>/assets/<filename>` (gap-fill only), so saved Markdown,
+  preview and PDF/EPUB exports keep working after a redeploy. Deleting a book
+  clears its cached images as well.
 - **Works on a phone** — below 900px wide the two panels become one swipeable,
   scroll-snapping pair (Outline first, AI Assistant one swipe away) with a bottom
   tab bar, a floating **✨ AI for this block** shortcut once a block is selected,
@@ -468,12 +483,15 @@ The **mode** is decided by what block is selected, not by the prompt text:
 The prompt textarea is pre-filled and editable. Each mode's system prompt in
 `prompts.py` is split into **RULES** (invariants the app depends on — parseable
 list output, section scope, no stray top-level headings; always enforced) and
-**DEFAULTS** (house style — length, structure, how many images/diagrams; the
-editable prompt overrides these). So "add more images than normal" or "make these
-provocative" works, while "also write the next section too" is ignored. Image and
-diagram counts are bounded (≈8 / ≈6) so an over-broad request can't blow up.
-Editing the prompt still can't change which node type a mode creates — that's
-enforced in `app.py`, not the prompt. **Reset** restores the default text.
+**DEFAULTS** (house style — length, structure; the editable prompt overrides
+these). The image, diagram and callout frequency quotas are a separate
+`INDEPENDENT ENRICHMENT QUOTAS` section: images/diagrams are Low 1–2, Medium
+2–4, High 4–6, and callouts are Low 1–2, Medium 3–5, High 5–7. `app.py` counts
+the rendered/requested enrichment items after generation and runs bounded
+quota-repair feedback rounds if any enabled count is out of range, so neither
+Length nor one category's frequency can change another's range. Editing the
+prompt still can't change which node type a mode creates — that's enforced in
+`app.py`, not the prompt. **Reset** restores the default text.
 
 The **Length** setting counts *body* words only: the closing **Summary** and
 **Terminology** sections are written on top of the target rather than being part

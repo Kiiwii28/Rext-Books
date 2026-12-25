@@ -36,6 +36,18 @@ export const restoreBook = (book) =>
     body: JSON.stringify(book),
   }).then(j);
 
+/** Names of the image files currently on the server for a book (used to
+ *  decide which browser-cached images need restoring after a disk wipe). */
+export const listAssets = (id) => fetch(`/api/books/${id}/assets`).then(j);
+/** Gap-fill one browser-cached image back to the server under its original
+ *  filename. The server keeps any copy it already has. */
+export const restoreAsset = (id, filename, blob) =>
+  fetch(`/api/books/${id}/assets/${encodeURIComponent(filename)}`, {
+    method: "POST",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+  }).then(j);
+
 export const renderMarkdown = (text) =>
   fetch("/render", {
     method: "POST",

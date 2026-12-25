@@ -10,9 +10,10 @@
 // storage disabled), so the app behaves exactly as it did before.
 
 const DB_NAME = "rextbooks-vault";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE = "books";
 const PALETTE_STORE = "palettes";
+const ASSET_STORE = "assets";
 
 let dbPromise = null;
 
@@ -33,6 +34,9 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains(PALETTE_STORE)) {
         db.createObjectStore(PALETTE_STORE, { keyPath: "key" });
+      }
+      if (!db.objectStoreNames.contains(ASSET_STORE)) {
+        db.createObjectStore(ASSET_STORE, { keyPath: "id" });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -94,6 +98,7 @@ export async function listBooks() {
 }
 
 export async function removeBook(id) {
+  await removeAssetsForBook(id);
   return (await run("readwrite", (os) => os.delete(id))) !== null;
 }
 
@@ -118,4 +123,131 @@ export async function listPalettes() {
 
 export async function removePalette(key) {
   return (await run("readwrite", (os) => os.delete(key), PALETTE_STORE)) !== null;
+}
+
+/** Mirror generated/uploaded imagesin this browser, same safety net as books.
+ *  A hosted instance wipes `books/assets/` on redeploy/spin-down; the server
+ *  still owns the authoritative files while they exist, but every image the
+ *  app shows is copied here so a lost `books/assets/` folder can be filled
+ *  back in (see main.js's restoreMissingAssets / app.py's restore endpoint). */
+export function localAssetInfo(url) {
+  if (!url) return null;
+  let parsed;
+  try {
+    const base = typeof location !== "undefined" && location.href
+      ? location.href : "http://localhost/";
+    parsed = new URL(String(url), base);
+    if (parsed.origin !== new URL(base).origin) return null;
+  } catch {
+    return null;
+  }
+  const m = parsed.pathname.match(/^\/assets\/([a-f0-9]{32})\/([^/]+)$/);
+  if (!m) return null;
+  let filename;
+  try { filename = decodeURIComponent(m[2]); } catch { return null; }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(filename) || filename.includes("..")) return null;
+  return { bookId: m[1], filename, path: parsed.pathname };
+}
+
+const _assetFetches = new Map();
+
+async function _getAssetRecord(path) {
+  return await run("readonly", (os) => os.get(path), ASSET_STORE);
+}
+
+export async function putAsset(url, blob) {
+  const info = localAssetInfo(url);
+  if (!info || !blob || !blob.size) return false;
+  const record = {
+    id: info.path,
+    bookId: info.bookId,
+    filename: info.filename,
+    type: blob.type || "",
+    size: blob.size,
+    cachedAt: new Date().toISOString(),
+    blob,
+  };
+  return (await run("readwrite", (os) => os.put(record), ASSET_STORE)) !== null;
+}
+
+/** The cached Blob for a local `/assets/<book>/<file>` URL, or null. */
+export async function getAssetBlob(url) {
+  const info = localAssetInfo(url);
+  if (!info) return null;
+  const rec = await _getAssetRecord(info.path);
+  return (rec && rec.blob) || null;
+}
+
+/** Every cached image record for one book: `{ id, bookId, filename, blob, ... }`.
+ *  Records are newest first only for deterministic iteration; callers sort if needed. */
+export async function listAssets(bookId) {
+  const all = (await run("readonly", (os) => os.getAll(), ASSET_STORE)) || [];
+  return all
+    .filter((rec) => rec && rec.bookId === bookId)
+    .sort((a, b) => String(a.filename).localeCompare(String(b.filename)));
+}
+
+export async function removeAsset(url) {
+  const info = localAssetInfo(url);
+  if (!info) return false;
+  return (await run("readwrite", (os) => os.delete(info.path), ASSET_STORE)) !== null;
+}
+
+export async function removeAssetsForBook(bookId) {
+  const items = await listAssets(bookId);
+  for (const rec of items) {
+    await run("readwrite", (os) => os.delete(rec.id), ASSET_STORE);
+  }
+  return items.length;
+}
+
+/** Copy a local `/assets/...` image into the vault. No-op for external URLs,
+ *  non-images, or URLs that fail to load; concurrent calls for the same URL
+ *  share one fetch. */
+export async function cacheAssetFromUrl(url) {
+  const info = localAssetInfo(url);
+  if (!info) return false;
+  const key = info.path;
+  if (_assetFetches.has(key)) return _assetFetches.get(key);
+  const job = (async () => {
+    try {
+      if (await _getAssetRecord(key)) return true;
+      const res = await fetch(key);
+      if (!res.ok) return false;
+      const blob = await res.blob();
+      if (!blob || !blob.size) return false;
+      if (blob.type && !blob.type.startsWith("image/")) return false;
+      return await putAsset(key, blob);
+    } catch {
+      return false;
+    } finally {
+      _assetFetches.delete(key);
+    }
+  })();
+  _assetFetches.set(key, job);
+  return job;
+}
+
+export async function cacheAssetsFromText(text) {
+  const urls = new Set();
+  const re = /\/assets\/[a-f0-9]{32}\/[A-Za-z0-9._-]+/g;
+  for (const m of String(text || "").matchAll(re)) urls.add(m[0]);
+  if (!urls.size) return 0;
+  const results = await Promise.all([...urls].map((u) => cacheAssetFromUrl(u)));
+  return results.filter(Boolean).length;
+}
+
+/** Cache every local image referenced anywhere in a book's content (including
+ *  collapsed sections that may not have rendered yet). */
+export async function cacheBookAssets(book) {
+  if (!book) return 0;
+  const parts = [];
+  const walk = (nodes) => {
+    for (const n of nodes || []) {
+      if (n && typeof n.content === "string" && n.content) parts.push(n.content);
+      walk(n && n.children);
+    }
+  };
+  walk(book.nodes);
+  return cacheAssetsFromText(parts.join("\n"));
 }

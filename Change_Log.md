@@ -9,6 +9,103 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-25 10:06 (independent, enforced image/diagram/callout quotas)
+
+- **Decoupled quotas** (`prompts.py`, `prompts.defaults.json`, `app.py`):
+  images and diagrams now target Low 1-2 / Medium 2-4 / High 4-6; callouts
+  target Low 1-2 / Medium 3-5 / High 5-7. The old frequency blocks were
+  rewritten as hard, self-contained quota statements with no "scale down for
+  a short subsection", "sparingly", "never force", "where it genuinely helps"
+  or per-feature maximum ambiguity. `prompts.py` no longer appends frequency
+  text among the ordinary DEFAULTS; it emits a separate
+  `INDEPENDENT ENRICHMENT QUOTAS` section after the Length default, listing
+  only enabled categories in fixed images → diagrams → callouts order (the
+  section header is the new `shared.frame.quotas_header` block). Image quotas are now
+  emitted only when `useImages` is actually on — previously the image
+  frequency text (which asked for `image-search` blocks) leaked into the
+  prompt even with images off. `content.defaults.diagram_choose.rule`,
+  `content.defaults.diagram_blocks`, `content.defaults.callout_guide` and
+  `content.rules.image.search` were adjusted to stop telling the model to skip
+  optional decoration, and `shared.precedence` now states the quotas are fixed
+  relative to Length and each other. `shared.length_extension` tells the
+  under-length extension not to add/remove images, diagrams or callouts.
+  Also repaired the Vega format-guide example, whose `"year"` field had been
+  left corrupted by an earlier prompt edit.
+- **Enforcement** (`app.py`): `_enrichment_counts` counts image-search blocks
+  plus rendered Mermaid/Vega/structured diagrams and rendered callouts via
+  `render_markdown`; `_quota_feedback_prompt` builds concrete add/remove
+  instructions (new `shared.quota_repair` golden block). After the initial
+  stream and any length extension, `_stream_chat_response` runs up to
+  `MAX_QUOTA_REPAIRS = 3` full-text feedback rounds on content generations
+  (skipped for refine and for disabled categories), emits each accepted
+  revision as a `revise` event/status, counts its tokens in the existing usage
+  totals, and then resolves images as before. `/api/ai/generate` computes
+  independent targets from `prompts.quota_bounds` and passes them in.
+- **Tests**: assembled prompts for all 3×3×3×3 = 81 combinations of
+  Length × image × diagram × callout frequencies; each quota line had exactly
+  one text per frequency independent of the other settings, disabled
+  features produced no quota section/quota, and the `prompt_demo` golden
+  check passed (123 blocks, 54 testable, 0 failures). Live Gemini
+  `gemini-3.5-flash-lite` scratch-server generations across 10 configurations
+  all ended in range (values in parentheses are final images/diagrams/callouts):
+  MMM- Medium (2/3/4), HHH + Low Length (4/6/6), LLL + High Length (1/1/1),
+  HLL-Medium (4/2/1), LHL-Medium (2/6/1), LLH-Low (1/1/6), Pexels-only
+  images-High + Low/Low (4/1/1), Vega-only diagrams-High + Low/Low (1/4/1),
+  MHH-Low (2/4/6), HMM-Medium (5/4/5). Several needed one quota-repair round
+  (e.g. LLL-HighLen initially returned 0 images / 5 diagrams; HLL/LHL repair
+  trimmed excess diagrams); every emitted image placeholder resolved successfully.
+  Docs updated (`README.md`, `CLAUDE.md`); portable copy synced and dev server
+  restarted.
+
+## 2026-12-25 09:48 (browser-cached images + data-less Vega charts)
+
+- **Images lost on refresh — mirrored in the browser vault** (`local-store.js`,
+  `main.js`, `block.js`, `ai-dock.js`, `api.js`, `app.py`, `images.py`): after a
+  server disk wipe the book JSON was restored from IndexedDB but
+  `books/assets/<id>/` was not, so saved `<img src="/assets/...">` references
+  became placeholder cards. IndexedDB is now version 3 with a third `assets`
+  object store keyed by `/assets/<bookId>/<filename>`; `local-store.js` gained
+  `putAsset`/`getAssetBlob`/`listAssets`/`removeAssetsForBook`/`cacheAssetFromUrl`/
+  `cacheAssetsFromText`/`cacheBookAssets` (concurrent fetches deduped; external
+  URLs ignored). Images are cached as soon as they render (`block.js`
+  `watchImages`), after upload/search/swap, and from the generation stream's
+  final/revised text (`ai-dock.js`); `openBook` also scans all book content so
+  collapsed sections get cached. On load, `restoreMissingAssets()` compares the
+  cached filenames with new `GET /api/books/<id>/assets` and reposts only the
+  missing ones through new `POST /api/books/<id>/assets/<filename>`
+  (`images.restore_image`, raw bytes, gap-fill only, validates filename/image
+  bytes, keeps existing server files and the original filename, owner-checked).
+  `block.js` also falls back to the cached Blob (`URL.createObjectURL`) if a
+  server asset disappears mid-session; deleting a book/asset removes the cached
+  records (`removeBook` now purges its assets). Verified with the scratch server
+  and real browser: upload + render cached the image; deleted both the server
+  book JSON and its asset directory; reload restored book and image (console:
+  `[vault] restored 1 image(s)` / `wrote 1 book(s)`), `<img>` loaded with
+  `naturalWidth=1`, zero placeholders; also tested backend list/restore/gap-fill/
+  bad-name/bad-bytes/other-session cases and local-store delete cleanup.
+- **Vega-Lite charts with axes/legend but no data lines** (`rendering.py`,
+  `prompts.defaults.json`): charts like the user's "Cognitive Trajectory Across
+  the Lifespan" had axes and an `Ability Domain`/`Intelligence Type` legend but
+  no marks because the model's spec referenced data fields that did not exist
+  (wide table / malformed or reversed `fold` transform / renamed fields). Added
+  `rendering._repair_vega_data()` before `_vega_fix_view`: executes valid `fold`
+  transforms server-side into real rows (drops malformed ones), folds wide
+  numeric series columns into tidy `series`/`value` rows when the value channel
+  points at a missing/non-numeric field, resolves case/space variants, and
+  remaps missing y/color/x channels by title/field hints and numeric/categorical
+  shape (e.g. `Cognitive Capacity Index` → `value`, `Intelligence Type` → the
+  folded series key; handles reversed fold `as` names). Valid specs are
+  unchanged apart from materialising fold rows. Prompt rule/guide updated to
+  require long/tidy data (one row per point per series, up to ~24 rows) and no
+  wide columns/`fold`, keeping the encoding fields matched to data keys.
+  Verified 6 synthetic broken/valid cases; headless-Chrome render of two
+  reconstructed screenshot-style charts now shows both lines; `/render` returns
+  repaired specs; `prompt_demo` golden check 121 blocks / 54 testable / 0
+  failures.
+- Docs updated (`README.md`, `CLAUDE.md`, `experiments/render/README.md`).
+  Synced the changed files to `dist-portable/Rextbooks/`, compiled, and
+  restarted the dev server.
+
 ## 2026-12-24 17:50 (callout title MathML rendered raw + glued heading repair)
 
 - Investigated two callout-rendering bugs visible in the user's screenshots:

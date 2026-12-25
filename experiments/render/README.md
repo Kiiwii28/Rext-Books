@@ -17,11 +17,11 @@ files are the same ones used locally.
 > **Your books do come back, though.** The browser keeps its own copy of every
 > book it has opened (`static/js/local-store.js` → IndexedDB) and re-uploads
 > anything the server has lost on the next page load, so a redeploy no longer
-> destroys work on the machine you edited from. Two caveats: the copy is
-> per-browser (a different device or cleared site data has nothing to restore),
-> and uploaded image files under `books/assets/` are not mirrored — books built
-> from Wikimedia/Pexels images are fine, local uploads may need re-adding. If
-> you need server-side durability across devices, that means a persistent disk
+> destroys work on the machine you edited from. The copy is per-browser (a
+> different device or cleared site data has nothing to restore); images the
+> browser has shown (Wikimedia/Pexels results and local uploads) are mirrored in
+> IndexedDB too and pushed back through `/api/books/<id>/assets/...` on open.
+> If you need server-side durability across devices, that means a persistent disk
 > (paid plan) or the stateless/BYOK variant, not this deployment.
 
 ---

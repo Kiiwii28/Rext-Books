@@ -1,6 +1,7 @@
 // The right-hand AI panel. Mode is derived from the selected block.
 
 import * as store from "./store.js";
+import * as vault from "./local-store.js";
 import { streamGenerate } from "./api.js";
 import {
   resolveMode, hasSubTopics, fillTemplate, parseList, COUNT_LABEL, TONES, DEPTHS, FREQUENCIES,
@@ -583,11 +584,13 @@ async function run() {
       // The server just resolved ```image-search placeholders into real
       // images (or dropped ones with no match) — an unthrottled render so
       // this final correction can never be swallowed by throttledRenderSection.
+      vault.cacheAssetsFromText(full);
       if (current.mode === "content" && sectionId) { renderSection(sectionId, full); lastRendered = full; }
     },
     onDone: async (full, info) => {
       if (current.mode === "content") {
         full = stripUnresolvedPlaceholders(full);
+        vault.cacheAssetsFromText(full);
         if (!sectionId) {
           const sec = store.ensureSection(current.targetId);
           sectionId = sec?.id ?? null;
@@ -671,6 +674,7 @@ function streamOnce(payload, mode, targetId) {
       onDone: async (full, info) => {
         if (mode === "content") {
           full = stripUnresolvedPlaceholders(full);
+          vault.cacheAssetsFromText(full);
           if (!sectionId) {
             const sec = store.ensureSection(targetId);
             sectionId = sec?.id ?? null;

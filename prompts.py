@@ -85,14 +85,27 @@ def continuation_prompt() -> str:
     return prompt_store.get("shared.continuation")
 
 
-def _frame(intro: str, *, rules: list[str], defaults: list[str]) -> str:
-    return (
+def quota_repair_prompt(*, current: str, required: str, instructions: str) -> str:
+    """Follow-up user turn when a reply's enrichment counts are out of range."""
+    return prompt_store.get("shared.quota_repair", current=current,
+                            required=required, instructions=instructions)
+
+
+def _frame(intro: str, *, rules: list[str], defaults: list[str],
+           quotas: list[str] | None = None) -> str:
+    text = (
         intro.strip() + "\n\n"
         + prompt_store.get("shared.frame.rules_header") + "\n"
         + "\n".join(f"- {r}" for r in rules) + "\n\n"
         + prompt_store.get("shared.frame.defaults_header") + "\n"
         + "\n".join(f"- {d}" for d in defaults)
     )
+    if quotas:
+        text += (
+            "\n\n" + prompt_store.get("shared.frame.quotas_header") + "\n"
+            + "\n".join(f"- {q}" for q in quotas)
+        )
+    return text
 
 
 def _list_rules() -> list[str]:
@@ -121,6 +134,25 @@ def _list_system_prompt(mode: str) -> str:
 
 
 FREQUENCIES = ("Low", "Medium", "High")
+
+# Fixed per-setting ranges enforced independently of text length and of the
+# other enrichment kinds. The prompt text (prompts.defaults.json's
+# *_frequency.* blocks) states the same ranges; app.py validates generated
+# counts against these constants and runs a quota-repair round when needed.
+IMAGE_QUOTAS = {"Low": (1, 2), "Medium": (2, 4), "High": (4, 6)}
+DIAGRAM_QUOTAS = {"Low": (1, 2), "Medium": (2, 4), "High": (4, 6)}
+CALLOUT_QUOTAS = {"Low": (1, 2), "Medium": (3, 5), "High": (5, 7)}
+
+
+def quota_bounds(kind: str, value: str | None) -> tuple[int, int]:
+    """(min, max) for ``kind`` ('images'|'diagrams'|'callouts') at a frequency."""
+    table = {
+        "images": IMAGE_QUOTAS,
+        "diagrams": DIAGRAM_QUOTAS,
+        "callouts": CALLOUT_QUOTAS,
+    }[kind]
+    level = value if value in FREQUENCIES else "Medium"
+    return table[level]
 
 
 def _frequency_key(prefix: str, value: str) -> str:
@@ -228,9 +260,8 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
         defaults.append(prompt_store.get("content.defaults.terminology"))
     else:
         defaults.append(prompt_store.get("content.defaults.no_terminology"))
+    quotas: list[str] = []
     if kinds:
-        defaults.append(prompt_store.get(
-            _frequency_key("content.defaults.diagram_frequency", diagram_frequency)))
         if len(kinds) > 1:
             defaults.append(prompt_store.get("content.defaults.diagram_choose.intro"))
             if "blocks" in kinds:
@@ -250,18 +281,26 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
         defaults.append(prompt_store.get("content.defaults.figure_caption"))
     if use_callouts:
         defaults.append(prompt_store.get("content.defaults.callout_guide"))
-        defaults.append(prompt_store.get(
-            _frequency_key("content.defaults.callout_frequency", callout_frequency)))
-    if not no_images:
-        defaults.append(prompt_store.get(
+    if use_images:
+        defaults.append(prompt_store.get("content.defaults.image_query_short"))
+        defaults.append(prompt_store.get("content.defaults.image_caption"))
+
+    # Keep the three frequency requests separate from the style/length defaults
+    # and from each other: a dedicated section at the end of the system prompt.
+    if use_images:
+        quotas.append(prompt_store.get(
             _frequency_key("content.defaults.image_frequency", image_frequency)))
-        if use_images:
-            defaults.append(prompt_store.get("content.defaults.image_query_short"))
-            defaults.append(prompt_store.get("content.defaults.image_caption"))
+    if kinds:
+        quotas.append(prompt_store.get(
+            _frequency_key("content.defaults.diagram_frequency", diagram_frequency)))
+    if use_callouts:
+        quotas.append(prompt_store.get(
+            _frequency_key("content.defaults.callout_frequency", callout_frequency)))
     defaults.append(prompt_store.get(
         _frequency_key("content.defaults.length", length)))
 
-    return _frame(prompt_store.get("content.intro"), rules=rules, defaults=defaults)
+    return _frame(prompt_store.get("content.intro"), rules=rules, defaults=defaults,
+                  quotas=quotas)
 
 def _under_clause(ancestors: list[str] | None) -> str:
     """`` (nested under "A" › "B")`` for the chain of titles above this node."""

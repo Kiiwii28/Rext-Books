@@ -346,6 +346,34 @@ function paintSaveState(status) {
 
 // ---- book switching ----------------------------------------------------
 
+/** Push this browser's cached image files back to a server that lost them.
+ *  The book JSON restore only brings back the text; `books/assets/<id>/` is
+ *  wiped independently on a redeploy/spin-down, so each missing image is
+ *  re-uploaded under its original filename (gap-fill: existing server files
+ *  are never overwritten). Returns how many images were restored. */
+async function restoreMissingAssets(bookId) {
+  const cached = await vault.listAssets(bookId).catch(() => []);
+  if (!cached.length) return 0;
+  let present;
+  try {
+    present = new Set((await api.listAssets(bookId)).assets || []);
+  } catch (err) {
+    return 0;   // server unreachable — block.js can still show cached blobs
+  }
+  let restored = 0;
+  for (const rec of cached) {
+    if (!rec.blob || !rec.filename || present.has(rec.filename)) continue;
+    try {
+      await api.restoreAsset(bookId, rec.filename, rec.blob);
+      restored += 1;
+    } catch (err) {
+      console.warn("[vault] could not restore image", bookId, rec.filename, err);
+    }
+  }
+  if (restored) console.info(`[vault] restored ${restored} image(s) for ${bookId}`);
+  return restored;
+}
+
 /** Push this browser's copies back to a server that lost them.
  *
  * A hosted deployment wipes its disk on every redeploy and free-tier
@@ -365,10 +393,12 @@ async function restoreMissingBooks(serverBooks) {
     try {
       if (!have.has(rec.id)) {
         await api.restoreBook(rec.book);
+        await restoreMissingAssets(rec.id);
         await vault.putBook(rec.book);          // clean now: the server has it
         restored += 1;
       } else if (rec.dirty) {
         const saved = await api.saveBook(rec.id, rec.book);
+        await restoreMissingAssets(rec.id);
         await vault.putBook(saved && saved.id ? saved : rec.book);
         restored += 1;
       }
@@ -420,8 +450,13 @@ async function openBook(id) {
     book = await vault.getBook(id);
     if (!book) throw err;
   }
+  // Bring any cached images back before rendering, so their /assets/ URLs
+  // resolve immediately after a server disk wipe. Then cache every image the
+  // server still has (including collapsed sections) for next time.
+  await restoreMissingAssets(book.id);
   store.setBook(book);
   vault.putBook(book);   // cache on open, so unedited books survive too
+  vault.cacheBookAssets(book);
   setPickerValue(id);
   localStorage.setItem(LAST_BOOK, id);
 }

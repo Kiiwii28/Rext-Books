@@ -61,6 +61,39 @@ def save_image(book_id: str, data: bytes) -> dict:
     return {"url": url, "markdown": f"![]({url})"}
 
 
+def restore_image(book_id: str, filename: str, data: bytes) -> dict:
+    """Restore one browser-cached image under its existing filename.
+
+    The browser vault mirrors every image the app shows (see local-store.js)
+    and pushes missing ones back after the server's disk is wiped. The
+    filename has to stay identical because saved Markdown already points at
+    ``/assets/<book_id>/<filename>``. Gap-fill only: if the file is already on
+    the server, the server's copy wins and nothing is overwritten.
+    """
+    store.assets_dir(book_id)  # validates book_id, ensures dir
+    name = str(filename or "")
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}", name)
+            or ".." in name):
+        raise ValueError("invalid image filename")
+    if not data:
+        raise ValueError("empty image")
+    if len(data) > MAX_BYTES:
+        raise ValueError("image is larger than 10 MB")
+    if _sniff_ext(data) is None:
+        raise ValueError("unsupported image type (use PNG, JPEG, GIF or WebP)")
+
+    target = config.BOOKS_DIR / "assets" / book_id / name
+    if target.exists():
+        return {"url": f"/assets/{book_id}/{name}", "restored": False}
+    tmp = target.with_name(target.name + f".{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"url": f"/assets/{book_id}/{name}", "restored": True}
+
+
 def decode_data_url(data_url: str) -> bytes:
     if "," in data_url:
         data_url = data_url.split(",", 1)[1]

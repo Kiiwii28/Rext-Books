@@ -2,6 +2,7 @@
 // plus the in-place Markdown editor + image uploader for section blocks.
 
 import * as store from "./store.js";
+import * as vault from "./local-store.js";
 import { renderMarkdown, uploadImage, searchImages } from "./api.js";
 import { setEditLock } from "./tree.js";
 import { renderMermaidIn } from "./mermaid-render.js";
@@ -46,7 +47,28 @@ function watchImages(el) {
   // image. The error listener alone is both sufficient and race-free.
   el.querySelectorAll("img:not([data-imgchk])").forEach((img) => {
     img.dataset.imgchk = "1";
-    img.addEventListener("error", () => {
+    // Mirror every local /assets/ image in the browser vault as soon as it
+    // renders, so generated images survive a refresh/redeploy that wipes the
+    // server's books/assets/ directory (no-op for external URLs).
+    vault.cacheAssetFromUrl(img.src);
+    img.addEventListener("error", async () => {
+      const src = img.src;
+      // If the server has lost the file, show the browser's cached copy
+      // instead of a placeholder immediately; the next book open/reload also
+      // pushes it back to the server for exports.
+      try {
+        const cached = await vault.getAssetBlob(src);
+        if (cached) {
+          const objUrl = URL.createObjectURL(cached);
+          img.addEventListener("load", () => URL.revokeObjectURL(objUrl), { once: true });
+          img.addEventListener("error", () => {
+            URL.revokeObjectURL(objUrl);
+            replaceBrokenImg(img);
+          }, { once: true });
+          img.src = objUrl;
+          return;
+        }
+      } catch { /* fall through to the normal retry/probe path */ }
       // Every real-world resolved image this app produces is a same-origin
       // /assets/ file that's already fully written to disk before its <img>
       // tag is ever sent to the browser — so a load failure here is expected
@@ -56,7 +78,6 @@ function watchImages(el) {
       // once more with a fresh element; only give up if that also fails.
       // Logged either way so a real failure is easy to diagnose from the
       // console without needing to dig through the Network tab.
-      const src = img.src;
       const probe = new Image();
       probe.onload = () => {
         console.warn(`[image] load failed once but a retry succeeded — treating as transient, not showing a placeholder: ${src}`);
@@ -418,6 +439,7 @@ export function createBlock(node, { selectedId, onChange, context }) {
       if (!swapModal) swapModal = buildSwapModal();
       swapModal.open(currentAlt, async (it) => {
         const res = await uploadImage(store.getBook()?.id, { url: it.fullUrl });
+        if (res.url && !res.external) vault.cacheAssetFromUrl(res.url);
         const alt = (it.title || "").replace(/[[\]]/g, "");
         const replacement = `![${alt}](${res.url})\n*${it.attribution}*`;
         ta.setRangeText(replacement, start, replaceEnd, "end");
@@ -634,6 +656,7 @@ async function uploadAndInsert(payload, ta, onStatus = null) {
   onStatus?.("Uploading…", "busy");
   try {
     const res = await uploadImage(bookId, payload);
+    if (res.url && !res.external) vault.cacheAssetFromUrl(res.url);
     insertAtCaret(ta, res.markdown);
     onStatus?.(res.external ? "Linked external image ✓" : "Image inserted ✓", "ok");
     return res;
@@ -703,6 +726,7 @@ function buildImagePanel(panel, ta) {
       setSearchStatus("Adding…", "busy");
       try {
         const res = await uploadImage(store.getBook()?.id, { url: it.fullUrl });
+        if (res.url && !res.external) vault.cacheAssetFromUrl(res.url);
         const alt = (it.title || "").replace(/[[\]]/g, "");
         // Attribution travels with the image as a caption line — required for
         // most Wikimedia Commons licences, and good practice for Pexels too.

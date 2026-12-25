@@ -799,6 +799,34 @@ def api_upload_image(book_id: str):
         return jsonify({"error": str(exc)}), 400
 
 
+@app.get("/api/books/<book_id>/assets")
+def api_list_assets(book_id: str):
+    """Names of the image files the server currently has for a book.
+
+    The browser vault uses this to decide which cached images need pushing
+    back after a redeploy/spin-down wiped ``books/assets/``."""
+    if store.get_book(book_id, owner=_owner()) is None:
+        return jsonify({"error": "book not found"}), 404
+    try:
+        folder = store.assets_dir(book_id)
+        names = sorted(p.name for p in folder.iterdir() if p.is_file())
+    except (OSError, ValueError):
+        names = []
+    return jsonify({"assets": names})
+
+
+@app.post("/api/books/<book_id>/assets/<path:filename>")
+def api_restore_asset(book_id: str, filename: str):
+    """Put one browser-cached image back, keeping its existing filename."""
+    if store.get_book(book_id, owner=_owner()) is None:
+        return jsonify({"error": "book not found"}), 404
+    data = request.get_data(cache=False)
+    try:
+        return jsonify(images.restore_image(book_id, filename, data))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
 @app.get("/assets/<book_id>/<path:filename>")
 def serve_asset(book_id: str, filename: str):
     try:
@@ -1181,10 +1209,79 @@ def _body_word_count(text: str) -> int:
     return _prose_word_count(body)
 
 
+# How many full-text feedback rounds may be spent bringing an out-of-range
+# image/diagram/callout count back into its independent quota before giving
+# up. Only runs when a count is actually outside its configured range.
+MAX_QUOTA_REPAIRS = 3
+
+
+def _enrichment_counts(text: str) -> dict[str, int]:
+    """Visible counts of the three enrichment kinds for one section's Markdown.
+
+    Images are counted before placeholder resolution (``image-search`` blocks
+    are what the model requested; each becomes one of the range's images),
+    while diagrams and callouts are counted from the shared renderer so only
+    figures/callouts that actually render count (malformed fences/blocks do
+    not)."""
+    raw = text or ""
+    html = render_markdown(raw)
+    return {
+        "images": len(images._PLACEHOLDER_RE.findall(raw)),
+        "diagrams": (
+            html.count('<figure class="mermaid-figure"')
+            + html.count('<figure class="vega-figure"')
+            + html.count('<figure class="structured-figure')
+        ),
+        "callouts": len(re.findall(r'<div class="callout callout-[^"]+"', html)),
+    }
+
+
+def _quota_feedback_prompt(counts: dict[str, int],
+                           targets: dict[str, tuple[int, int]],
+                           diagram_kinds: list[str] | None = None) -> str | None:
+    """The follow-up instruction for out-of-range counts, or None if all fit."""
+    current_parts: list[str] = []
+    required_parts: list[str] = []
+    edits: list[str] = []
+    for key in ("images", "diagrams", "callouts"):
+        if key not in targets:
+            continue
+        lo, hi = targets[key]
+        n = int(counts.get(key, 0))
+        current_parts.append(f"{key}={n}")
+        required_parts.append(f"{key} {lo}-{hi}")
+        if n < lo:
+            need = lo - n
+            if key == "images":
+                edits.append(f"Add {need} more image(s), each as a fenced image-search request block with query: and caption: fields.")
+            elif key == "diagrams":
+                fmts = ", ".join(diagram_kinds or []) or "the enabled diagram formats"
+                edits.append(f"Add {need} more diagram(s) using only the enabled formats ({fmts}).")
+            else:
+                edits.append(f"Add {need} more callout block(s), each a different allowed type, in the > [!type] Heading form.")
+        elif n > hi:
+            excess = n - hi
+            if key == "images":
+                edits.append(f"Remove {excess} image-search request block(s).")
+            elif key == "diagrams":
+                edits.append(f"Remove {excess} diagram(s).")
+            else:
+                edits.append(f"Remove {excess} callout block(s).")
+    if not edits:
+        return None
+    return prompts.quota_repair_prompt(
+        current=", ".join(current_parts),
+        required=", ".join(required_parts),
+        instructions=" ".join(edits),
+    )
+
+
 def _stream_chat_response(messages: list[dict], start_payload: dict,
                           *, resolve_images_book_id: str | None = None,
                           resolve_images_source: str = "auto",
-                          min_words: int = 0) -> Response:
+                          min_words: int = 0,
+                          quota_targets: dict[str, tuple[int, int]] | None = None,
+                          diagram_kinds: list[str] | None = None) -> Response:
     """Shared SSE wrapper for /api/ai/generate and /api/ai/spark.
 
     When ``resolve_images_book_id`` is set (content mode with the "Use
@@ -1302,6 +1399,56 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 # than letting the end of the section look deliberate.
                 yield _sse("status", {"message":
                     "The response ended before it finished — this may be cut short."})
+            # Enforce the independent enrichment quotas. Re-count after each
+            # repair round; a round returns the complete revised Markdown and
+            # replaces the streamed/saved text (sent as a revise event, like
+            # resolved images). Length and the other enrichment counts are
+            # independent — feedback lists every enabled category at once.
+            if quota_targets and start_payload.get("mode") == "content":
+                quota_rounds = 0
+                while quota_rounds < MAX_QUOTA_REPAIRS:
+                    counts = _enrichment_counts(text)
+                    feedback = _quota_feedback_prompt(counts, quota_targets, diagram_kinds)
+                    if feedback is None:
+                        print(f"[app] enrichment quotas met: {counts}",
+                              file=sys.stderr, flush=True)
+                        break
+                    quota_rounds += 1
+                    print(f"[app] enrichment counts {counts} vs {quota_targets} — "
+                          f"quota repair {quota_rounds}/{MAX_QUOTA_REPAIRS}",
+                          file=sys.stderr, flush=True)
+                    yield _sse("status", {"message":
+                        "Balancing images, diagrams and callouts…"})
+                    repair_messages = messages + [
+                        {"role": "assistant", "content": text},
+                        {"role": "user", "content": feedback},
+                    ]
+                    meta.clear()
+                    repair_parts: list[str] = []
+                    for piece in llm.stream_chat(repair_messages, meta=meta):
+                        repair_parts.append(piece)
+                    u = meta.get("usage")
+                    if isinstance(u, dict):
+                        for k in ("prompt_tokens", "completion_tokens", "total_tokens",
+                                  "cached_tokens", "reasoning_tokens"):
+                            usage_totals[k] += int(u.get(k) or 0)
+                        usage_totals["rounds"] += 1
+                    candidate = "".join(repair_parts).strip()
+                    if not candidate:
+                        print("[app] quota repair returned empty text — keeping the "
+                              "previous response", file=sys.stderr, flush=True)
+                        break
+                    if meta.get("truncated") or (
+                            meta.get("incomplete") and _looks_unfinished(candidate)):
+                        print("[app] quota repair was cut off — keeping the previous "
+                              "complete response", file=sys.stderr, flush=True)
+                        break
+                    text = candidate
+                    yield _sse("revise", {"text": text})
+                if quota_rounds:
+                    print(f"[app] enrichment counts after repair: "
+                          f"{_enrichment_counts(text)} (targets {quota_targets})",
+                          file=sys.stderr, flush=True)
             if resolve_images_book_id:
                 original = text
                 full = original
@@ -1472,10 +1619,20 @@ def api_generate():
         "pexels" if use_pexels else
         "none"
     )
+    quota_targets: dict[str, tuple[int, int]] = {}
+    if mode == "content" and refine_source is None:
+        if use_images and image_source != "none":
+            quota_targets["images"] = prompts.quota_bounds("images", image_frequency)
+        if use_diagrams and diagram_kinds:
+            quota_targets["diagrams"] = prompts.quota_bounds("diagrams", diagram_frequency)
+        if use_callouts:
+            quota_targets["callouts"] = prompts.quota_bounds("callouts", callout_frequency)
     return _stream_chat_response(messages, {
         "mode": mode, "refine": refine_source is not None, "context": len(context_blocks),
     }, resolve_images_book_id=(book_id if mode == "content" and use_images else None),
        resolve_images_source=image_source,
+       quota_targets=quota_targets or None,
+       diagram_kinds=diagram_kinds,
        # A refine is a revision of an existing draft, not a request for a longer
        # one — extending it would silently add new sections the user didn't ask
        # for when they only wanted the draft reworked.
