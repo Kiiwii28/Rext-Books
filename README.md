@@ -196,8 +196,9 @@ Open <http://127.0.0.1:5000>.
   disallowed. Only those exact IDs exist — an unknown/invented type falls back
   harmlessly to the `note` style (anything malformed remains an ordinary
   blockquote). Markdown export keeps the raw syntax, so the same callouts render
-  with your Obsidian Callout Manager setup. Callout text does not count toward the
-  Length word target. The registry lives in `callouts.py` and
+  with your Obsidian Callout Manager setup. Callout text, diagrams, images and
+  their captions are visual enrichment and do not count toward the Length prose
+  target. The registry lives in `callouts.py` and
   `prompts.defaults.json`. The prompt asks for each type at most once; if the
   model repeats a type anyway, it still renders as a normal callout.
 - **Images in sections** — in the editor, **🖼 Image** → paste, drop, upload a file,
@@ -211,7 +212,9 @@ Open <http://127.0.0.1:5000>.
   it counts image-search blocks, rendered diagrams and rendered callouts, and
   if any enabled count is outside its range, runs up to three full-text
   `shared.quota_repair` feedback rounds before resolving images. The Length
-  extension request is told to keep all existing enrichment counts unchanged.
+  setting counts prose words only, visual enrichment sits on top of that target,
+  and the extension request is told to keep all existing enrichment counts
+  unchanged.
 - **Books are private to your browser** — every book is stamped with an id kept in
   your browser's signed cookie, and the API only ever lists/opens/deletes books
   with that id. Opening the hosted app on another device is therefore a clean
@@ -493,8 +496,18 @@ Length nor one category's frequency can change another's range. Editing the
 prompt still can't change which node type a mode creates — that's enforced in
 `app.py`, not the prompt. **Reset** restores the default text.
 
-The **Length** setting counts *body* words only: the closing **Summary** and
-**Terminology** sections are written on top of the target rather than being part
-of it, both in the prompt text and in the app's own under-length check
-(`_body_word_count` in `app.py`, which drops those trailing sections before
-counting), so a section can't reach its floor by padding the recap.
+The **Length** setting counts *prose* words only: the closing **Summary** and
+**Terminology** sections, callouts, diagram blocks and figure captions,
+image-search blocks/images and their captions are all extra and sit on top of
+the target, both in the prompt text and in the app's own under-length check.
+`_body_word_count` in `app.py` drops the trailing recap sections before calling
+`_prose_word_count`, which strips callout blocks, fenced code (diagrams,
+Vega-Lite, structured blocks, image-search requests), Markdown tables, figure
+captions and Markdown images. So visual enrichment can't inflate the word count
+or cause a section to reach its target with a short body. The floors are Low
+200, Medium 600 and High 1700 prose words; when a finished section is short,
+`shared.length_extension` asks for new prose only, `_splice_extension` inserts
+that addition before any closing Summary/Terminology tail (so the recap stays
+at the end and the added prose is counted), and quotas are checked again
+afterward. Quota repairs run before the length check, so a whole-text repair
+cannot silently shorten the prose after the floor has passed.

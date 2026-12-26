@@ -9,6 +9,60 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-26 08:50 (Length counts prose only; visual enrichment no longer shortens the text)
+
+- **Problem**: with independent image/diagram/callout quotas enabled, the model was
+  counting visual enrichment toward the Length target, so high enrichment settings
+  produced a much shorter body while the total response word count looked right
+  (e.g. `HHH-Low` had 357 prose words but 752 total words; `HLL-Med` 777 prose /
+  936 total; `HHH-Med` 334 prose before extension).
+- **Prompt changes** (`prompts.defaults.json`): all three
+  `content.defaults.length.*` blocks now define Length as **prose only** and say
+  callouts, diagrams, image requests and all captions sit on top; never shorten
+  the prose for enrichment. The quota header, all nine individual frequency
+  blocks, `shared.precedence`, `shared.quota_repair`, `content.defaults.summary`
+  and `content.defaults.terminology` repeat that visual enrichment is extra to
+  the Length word count. `content.defaults.length.*` only asks for enrichment
+  when a quota is enabled (so disabled-feature prompts still don't suggest
+  adding visuals). `shared.length_extension` now asks for new prose only and
+  states it is inserted before any closing Summary/Terminology automatically.
+- **Prose-only counting** (`app.py`): `_prose_word_count` now also strips
+  `*Figure:` caption lines and Markdown images (plus a following italic
+  caption/attribution line), in addition to callouts, fenced code (diagrams,
+  Vega-Lite, structured blocks, image-search blocks) and Markdown tables.
+  `_body_word_count` uses a new `_recap_tail_start` helper to drop trailing
+  Summary/Terminology headings. `_LENGTH_MIN_WORDS` raised to
+  `{"Low": 200, "Medium": 600, "High": 1700}` (the bottom of each prompt
+  range) so every Length setting has a prose floor even with high enrichment.
+- **Enforcement order + extension placement** (`app.py`): quota enforcement
+  moved ahead of the length floor in the finished branch of
+  `_stream_chat_response` (so a whole-text quota repair cannot shorten prose
+  after the floor passed), then the length check runs; after a length extension
+  the loop rechecks quotas and length. The extension prompt receives `{needed}`
+  (computed as `max(120, floor - written + 150)`) so the model adds roughly the
+  gap rather than 500 words for a 50-word gap. `_splice_extension` inserts the
+  extension output before a closing Summary/Terminology tail (otherwise the
+  recap was buried mid-section and `_body_word_count` kept cutting at the old
+  recap, ignoring the added prose). A partial extension from a cut-off response
+  is also spliced and quota-checked.
+- **Tests**: unit checks confirmed prose counting excludes callouts, diagram
+  fences/captions, image-search blocks, Markdown images/attribution and table
+  rows, and `_splice_extension` moves an addition ahead of Summary/Terminology;
+  the 81-combination prompt invariance and `prompt_demo` golden check passed
+  (123 blocks, 54 testable, 0 failures; `{needed}` renders). Live
+  `gemini-3.5-flash-lite` scratch-server runs with the final code (prose /
+  total words, enrichment counts):
+  - Low: LLL-Low 233 / 510 (1/1/2) vs HHH-Low 273 / 744 (4/4/6).
+  - Medium: LLL-Med 725 / 1048 (1/1/2, extended from 487) vs HHH-Med
+    816 / 1474 (4/4/6, extended from 519).
+  - High: LLL-High 1797 / 2163 (1/1/2, extended from 1090) vs HHH-High
+    1826 / 2489 (4/4/7, extended from 898).
+  In every pair the prose stayed inside its Length range and barely changed
+  between low and high visual enrichment, while total words moved by hundreds
+  of enrichment words. (One transient Gemini 503 during a retry was ignored;
+  the retry succeeded and is the result recorded above.) Docs updated
+  (`README.md`, `CLAUDE.md`); portable copy synced and dev server restarted.
+
 ## 2026-12-25 10:06 (independent, enforced image/diagram/callout quotas)
 
 - **Decoupled quotas** (`prompts.py`, `prompts.defaults.json`, `app.py`):

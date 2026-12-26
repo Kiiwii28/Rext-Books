@@ -28,14 +28,14 @@
       "label": "Enrichment quotas heading",
       "help": "Introduces the final, separate block of independent image/diagram/callout quotas in content prompts.",
       "tier": "safe",
-      "text": "INDEPENDENT ENRICHMENT QUOTAS (mandatory, separate from everything above):\nEach enabled quota below is an independent fixed requirement. It does not change with the Length setting, and no quota changes because of another quota's frequency. Images, diagrams and callouts are separate categories: one never counts toward another. Before returning, count each enabled category and confirm every count is inside its range."
+      "text": "INDEPENDENT ENRICHMENT QUOTAS (mandatory, separate from everything above):\nEach enabled quota below is an independent fixed requirement. It does not change with the Length setting, and no quota changes because of another quota's frequency. Images, diagrams and callouts are separate categories: one never counts toward another. Visual enrichment is also extra to the Length word count: write the body prose to the full Length target first, then add the required items on top. Callout text, diagram blocks and figure captions, and image-search blocks and captions never count as Length words, so never shorten or thin the prose to make room for them or to keep the overall response shorter. Before returning, count each enabled category and confirm every count is inside its range."
     },
     "shared.precedence": {
       "group": "Shared",
       "label": "Precedence note",
       "help": "Tells the model that RULES beat the user's request, while DEFAULTS can be overridden.",
       "tier": "safe",
-      "text": "PRECEDENCE: If an instruction in the request conflicts with a RULE, follow the RULE and silently ignore only that part of the request. Everything a RULE does not cover — length, depth, structure, wording and emphasis — is a DEFAULT, and the user's instructions override it. The INDEPENDENT ENRICHMENT QUOTAS are fixed requirements relative to the Length setting and to each other: changing Length or one quota never changes another, and a diagram, image or callout never counts toward another category's quota. Always meet every enabled quota's stated range — do not reduce it for brevity or because another category is already present."
+      "text": "PRECEDENCE: If an instruction in the request conflicts with a RULE, follow the RULE and silently ignore only that part of the request. Everything a RULE does not cover — length, depth, structure, wording and emphasis — is a DEFAULT, and the user's instructions override it. The INDEPENDENT ENRICHMENT QUOTAS are fixed requirements relative to the Length setting and to each other: changing Length or one quota never changes another, and a diagram, image or callout never counts toward another category's quota. Always meet every enabled quota's stated range — do not reduce it for brevity or because another category is already present, and never meet a quota by shortening, thinning or replacing prose: enrichment is added on top of the full Length target."
     },
     "shared.style_wrapper": {
       "group": "Shared",
@@ -68,16 +68,16 @@
     "shared.length_extension": {
       "group": "Shared",
       "label": "Continuation request (too short)",
-      "help": "Sent when a finished section came in under the Length setting's word floor (see _LENGTH_MIN_WORDS in app.py). Placeholders: {written}, {target} — both body-only, excluding the Summary and Terminology sections.",
+      "help": "Sent when a finished section came in under the Length setting's prose floor (see _LENGTH_MIN_WORDS in app.py). Placeholders: {written}, {target}, {needed} — prose-only, excluding the Summary, Terminology and all visual enrichment.",
       "tier": "safe",
-      "text": "The subsection is only about {written} words of body text so far; the Length setting asks for at least {target} not counting the Summary or Terminology sections. Continue it by adding NEW sections — before any closing Summary section if one already exists — covering a further angle, a concrete example with numbers, a failure-mode analysis, an opposing view, or a short case study. Do not repeat anything already written, do not re-open existing headings, and output only the new content. Keep every existing image-search block, diagram and callout exactly as it is and do not add or remove any of them — their quotas are independent of Length and must stay unchanged."
+      "text": "The subsection is only about {written} words of body prose so far; the Length setting asks for at least {target} not counting the Summary or Terminology sections or any visual enrichment (callouts, diagrams, images and their captions). Add roughly {needed} more words of new prose — enough to pass the {target}-word floor with a small margin, without overshooting the Length setting's target range — by adding NEW sections covering a further angle, a concrete example with numbers, a failure-mode analysis, an opposing view, or a short case study. Output ONLY the new prose — it is inserted before any closing Summary/Terminology section automatically. Do not repeat anything already written and do not re-open existing headings. Keep every existing image-search block, diagram and callout exactly as it is and do not add or remove any of them — their quotas are independent of Length and must stay unchanged. Do not count visual enrichment words toward the {target}-word prose floor."
     },
     "shared.quota_repair": {
       "group": "Shared",
       "label": "Quota repair round",
       "help": "Sent as a follow-up user turn when a finished content response has an image, diagram or callout count outside its required range. Placeholders: {current}, {required}, {instructions}.",
       "tier": "safe",
-      "text": "QUOTA REPAIR: The finished response has out-of-range enrichment counts.\nCurrent counts: {current}\nRequired ranges: {required}\n\nEdits needed: {instructions}\n\nReturn the COMPLETE revised Markdown section and nothing else. Preserve the topic, structure, ordering, prose and overall length; change only the enrichment items needed to bring every listed category into its range. Add missing items as real, content-relevant examples or remove excess ones; never replace one category with another, never resize a quota because of the section's length, and keep every unaffected category's count unchanged. Re-count every category before returning."
+      "text": "QUOTA REPAIR: The finished response has out-of-range enrichment counts.\nCurrent counts: {current}\nRequired ranges: {required}\n\nEdits needed: {instructions}\n\nReturn the COMPLETE revised Markdown section and nothing else. Preserve the topic, structure, ordering, prose and prose word count; change only the enrichment items needed to bring every listed category into its range. Add missing items as real, content-relevant examples or remove excess ones; never replace one category with another, never resize a quota because of the section's length, never delete or shorten prose to make room for an added item, and keep every unaffected category's count unchanged. Visual enrichment is extra and never counts toward the Length word count. Re-count every category before returning."
     },
 
     "list.rules.output_only": {
@@ -268,7 +268,7 @@
       "label": "Content default — Summary section",
       "help": "The summary does NOT count towards the Length setting's word target — the body has to reach that on its own, then the summary is added on top. Same for the Terminology section. The app also excludes both mechanically when checking the floor (_body_word_count in app.py).",
       "tier": "safe",
-      "text": "End with a brief \"Summary\" section recapping the key points. The Summary and the Terminology section are extra: they do not count towards the requested length, so measure your length against the body only — write the body to the full target first, and only then add the Summary (and Terminology)."
+      "text": "End with a brief \"Summary\" section recapping the key points. The Summary and the Terminology section are extra: they do not count towards the requested length, and neither does visual enrichment (callouts, diagrams, images and their captions). Measure your length against the body prose only — write it to the full target first, and only then add the Summary (and Terminology)."
     },
     "content.defaults.no_summary": {
       "group": "Content",
@@ -282,7 +282,7 @@
       "label": "Content default — Terminology section",
       "help": "Like the Summary, this is extra to the Length setting: its words are not part of the requested length (the app excludes it from the floor check too, via _body_word_count in app.py).",
       "tier": "safe",
-      "text": "End with a \"Terminology\" section (after the Summary, if there is one) listing and briefly defining the key terms introduced in this subsection. It is extra and does not count towards the requested length — the body alone must reach the target, then the Terminology is added on top."
+      "text": "End with a \"Terminology\" section (after the Summary, if there is one) listing and briefly defining the key terms introduced in this subsection. It is extra and does not count towards the requested length, nor does visual enrichment — the body prose alone must reach the target, then the Terminology is added on top."
     },
     "content.defaults.no_terminology": {
       "group": "Content",
@@ -296,21 +296,21 @@
       "label": "Diagram frequency — Low",
       "help": "",
       "tier": "safe",
-      "text": "DIAGRAMS — required quota: 1-2. This section must contain exactly 1 or 2 diagrams in total, using only the enabled diagram formats above — never 0, never more than 2. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Count every diagram fence before finishing and make sure the total is in 1-2."
+      "text": "DIAGRAMS — required quota: 1-2. This section must contain exactly 1 or 2 diagrams in total, using only the enabled diagram formats above — never 0, never more than 2. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Diagrams and their figure captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count every diagram fence before finishing and make sure the total is in 1-2."
     },
     "content.defaults.diagram_frequency.medium": {
       "group": "Content",
       "label": "Diagram frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "DIAGRAMS — required quota: 2-4. This section must contain exactly 2, 3 or 4 diagrams in total, using only the enabled diagram formats above — never fewer than 2, never more than 4. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Even if the body is short, include at least 2; even if the body is long, include no more than 4. Count every diagram fence before finishing and make sure the total is in 2-4."
+      "text": "DIAGRAMS — required quota: 2-4. This section must contain exactly 2, 3 or 4 diagrams in total, using only the enabled diagram formats above — never fewer than 2, never more than 4. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Even if the body is short, include at least 2; even if the body is long, include no more than 4. Diagrams and their figure captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count every diagram fence before finishing and make sure the total is in 2-4."
     },
     "content.defaults.diagram_frequency.high": {
       "group": "Content",
       "label": "Diagram frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "DIAGRAMS — required quota: 4-6. This section must contain exactly 4, 5 or 6 diagrams in total, using only the enabled diagram formats above — never fewer than 4, never more than 6. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Include at least 4 even if the body is short; include no more than 6 even if the body is long. Count every diagram fence before finishing and make sure the total is in 4-6."
+      "text": "DIAGRAMS — required quota: 4-6. This section must contain exactly 4, 5 or 6 diagrams in total, using only the enabled diagram formats above — never fewer than 4, never more than 6. This quota is independent: the Length setting, the image quota and the callout quota never change it, and images or callouts do not count toward it. Include at least 4 even if the body is short; include no more than 6 even if the body is long. Diagrams and their figure captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count every diagram fence before finishing and make sure the total is in 4-6."
     },
     "content.defaults.diagram_compact": {
       "group": "Content",
@@ -422,21 +422,21 @@
       "label": "Callout frequency — Low",
       "help": "",
       "tier": "safe",
-      "text": "CALLOUTS — required quota: 1-2. This section must contain exactly 1 or 2 callout blocks — never 0, never more than 2 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Never place two callouts back to back. Callout text is extra to the Length target and does not count toward its word count. Count your callout blocks before finishing and make sure the total is in 1-2."
+      "text": "CALLOUTS — required quota: 1-2. This section must contain exactly 1 or 2 callout blocks — never 0, never more than 2 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Never place two callouts back to back. Callout text and headings are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your callout blocks before finishing and make sure the total is in 1-2."
     },
     "content.defaults.callout_frequency.medium": {
       "group": "Content",
       "label": "Callout frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "CALLOUTS — required quota: 3-5. This section must contain exactly 3, 4 or 5 callout blocks — never fewer than 3, never more than 5 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Even if the body is short, include at least 3; even if the body is long, include no more than 5. Never place two callouts back to back. Callout text is extra to the Length target and does not count toward its word count. Count your callout blocks before finishing and make sure the total is in 3-5."
+      "text": "CALLOUTS — required quota: 3-5. This section must contain exactly 3, 4 or 5 callout blocks — never fewer than 3, never more than 5 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Even if the body is short, include at least 3; even if the body is long, include no more than 5. Never place two callouts back to back. Callout text and headings are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your callout blocks before finishing and make sure the total is in 3-5."
     },
     "content.defaults.callout_frequency.high": {
       "group": "Content",
       "label": "Callout frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "CALLOUTS — required quota: 5-7. This section must contain exactly 5, 6 or 7 callout blocks — never fewer than 5, never more than 7 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Include at least 5 even if the body is short; include no more than 7 even if the body is long. Never place two callouts back to back. Callout text is extra to the Length target and does not count toward its word count. Count your callout blocks before finishing and make sure the total is in 5-7."
+      "text": "CALLOUTS — required quota: 5-7. This section must contain exactly 5, 6 or 7 callout blocks — never fewer than 5, never more than 7 — each a different callout type from the 13 types in the callout guide, written as > [!type] Heading. This quota is independent: the Length setting, the image quota and the diagram quota never change it, and images or diagrams do not count toward it. Include at least 5 even if the body is short; include no more than 7 even if the body is long. Never place two callouts back to back. Callout text and headings are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your callout blocks before finishing and make sure the total is in 5-7."
     },
     "spark.defaults.figure_caption": {
       "group": "Spark",
@@ -451,21 +451,21 @@
       "label": "Image frequency — Low",
       "help": "",
       "tier": "safe",
-      "text": "IMAGES — required quota: 1-2. This section must contain exactly 1 or 2 image requests — never 0, never more than 2. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Count your image-search blocks before finishing and make sure the total is in 1-2."
+      "text": "IMAGES — required quota: 1-2. This section must contain exactly 1 or 2 image requests — never 0, never more than 2. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Even if the body is short, include at least 1; even if the body is long, include no more than 2. Image requests and their captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your image-search blocks before finishing and make sure the total is in 1-2."
     },
     "content.defaults.image_frequency.medium": {
       "group": "Content",
       "label": "Image frequency — Medium",
       "help": "",
       "tier": "safe",
-      "text": "IMAGES — required quota: 2-4. This section must contain exactly 2, 3 or 4 image requests — never fewer than 2, never more than 4. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Even if the body is short, include at least 2; even if the body is long, include no more than 4. Count your image-search blocks before finishing and make sure the total is in 2-4."
+      "text": "IMAGES — required quota: 2-4. This section must contain exactly 2, 3 or 4 image requests — never fewer than 2, never more than 4. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Even if the body is short, include at least 2; even if the body is long, include no more than 4. Image requests and their captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your image-search blocks before finishing and make sure the total is in 2-4."
     },
     "content.defaults.image_frequency.high": {
       "group": "Content",
       "label": "Image frequency — High",
       "help": "",
       "tier": "safe",
-      "text": "IMAGES — required quota: 4-6. This section must contain exactly 4, 5 or 6 image requests — never fewer than 4, never more than 6. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Include at least 4 even if the body is short; include no more than 6 even if the body is long. Count your image-search blocks before finishing and make sure the total is in 4-6."
+      "text": "IMAGES — required quota: 4-6. This section must contain exactly 4, 5 or 6 image requests — never fewer than 4, never more than 6. Write each as its own fenced ```image-search block with query: and caption: fields exactly as the image rule shows. This quota is independent: the Length setting, the diagram quota and the callout quota never change it, and diagrams or callouts do not count toward it. Include at least 4 even if the body is short; include no more than 6 even if the body is long. Image requests and their captions are extra to the Length word count — never count them as prose or shorten the prose to make room for them. Count your image-search blocks before finishing and make sure the total is in 4-6."
     },
     "content.defaults.image_query_short": {
       "group": "Content",
@@ -486,21 +486,21 @@
       "label": "Length — Low",
       "help": "Word ranges beat adjectives: models calibrate differently without a number.",
       "tier": "safe",
-      "text": "Keep the body VERY brief — aim for roughly 200-350 words, two or three short paragraphs covering only the essential point, full stop. No extra subsections, no worked example, no deep dive — brevity wins over completeness here even if that means leaving nuance out. Word counts here are body-only: the Summary and Terminology sections are extra and do not count towards them."
+      "text": "Keep the body VERY brief — aim for roughly 200-350 words of prose, two or three short paragraphs covering only the essential point, full stop. No extra subsections, no worked example, no deep dive — brevity wins over completeness here even if that means leaving nuance out. Word counts here are prose-only: the Summary and Terminology sections, callouts, diagrams, image requests and all their captions sit on top as extra and do not count towards them. Meet the prose target first; if the quota section below asks for visual enrichment, add it on top without shortening the prose."
     },
     "content.defaults.length.medium": {
       "group": "Content",
       "label": "Length — Medium",
       "help": "",
       "tier": "safe",
-      "text": "Aim for roughly 600-900 words: a focused subsection, not an exhaustive treatise. The count is body-only — the Summary and Terminology sections are written on top of it."
+      "text": "Aim for roughly 600-900 words of prose: a focused subsection, not an exhaustive treatise. This count is prose-only — the Summary and Terminology sections, callouts, diagrams, image requests and all their captions are extra and sit on top, so enrichment never replaces prose or counts towards these words. Write the prose to the full target first; if any visual enrichment quota is enabled below, add it on top without shortening the prose."
     },
     "content.defaults.length.high": {
       "group": "Content",
       "label": "Length — High",
       "help": "Word floors are backed up mechanically in app.py (_LENGTH_MIN_WORDS + shared.length_extension), because a small model can ignore a word count entirely.",
       "tier": "safe",
-      "text": "Go deep — write at least 1,500 words (1,600-2,000 is the sweet spot) across at least five '##' subsections, and give each subsection 2-4 substantial paragraphs, not one paragraph under a heading. Cover the subject from several angles: what it is and the mechanism behind it, how to apply it step by step, a concrete example with numbers, failure modes and how they present, counter-arguments or alternatives, and where it pays off most. If you have covered the ground early, add another section with a new example or an opposing view instead of stopping. Add new substance, never padding. Every word count here is for the body only: reach it first, then write the Summary and Terminology sections on top."
+      "text": "Go deep — write at least 1,500 words of prose (1,600-2,000 is the sweet spot) across at least five '##' subsections, and give each subsection 2-4 substantial paragraphs, not one paragraph under a heading. Cover the subject from several angles: what it is and the mechanism behind it, how to apply it step by step, a concrete example with numbers, failure modes and how they present, counter-arguments or alternatives, and where it pays off most. If you have covered the ground early, add another section with a new example or an opposing view instead of stopping. Add new substance, never padding. Every word count here is for prose only: callouts, diagrams, image requests and their captions, plus the Summary and Terminology sections, are extra and do not count — reach the full prose target first, and if any visual enrichment quota is enabled below, add it and the closing sections on top without cutting or thinning the prose."
     },
 
     "tone.technical": {

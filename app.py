@@ -1161,22 +1161,39 @@ MAX_LENGTH_EXTENSIONS = 1
 # Minimum prose words per Length setting. The prompt already gives the model a
 # target range, but a small model can ignore it outright — gemini-3.5-flash-lite
 # produced 618 prose words for a setting that asked for 1,400-2,000, while
-# DeepSeek wrote 1,702 for the same prompt. Rather than hoping a prompt wording
-# wins, the floor is enforced here: a finished section below it is extended
-# once before it is saved. High is set near what DeepSeek actually writes with
-# the same prompt (~2,000+ prose words), so both providers land in the same
-# range; Low is deliberately 0 — brevity needs no guard.
-_LENGTH_MIN_WORDS = {"Low": 0, "Medium": 500, "High": 1700}
+# DeepSeek wrote 1,702 for the same prompt. Worse, models tend to include the
+# visual enrichment in their length estimate, cutting the actual prose when
+# callouts/diagrams/images are switched on. Rather than hoping a prompt wording
+# wins, the floor is enforced here against prose only: a finished section below
+# it is extended once before it is saved. Low's floor is the bottom of its
+# 200-350-word prompt range, Medium's the bottom of 600-900, and High is set
+# near what DeepSeek actually writes with the same prompt (~2,000+ prose
+# words), so both providers land in the same range.
+_LENGTH_MIN_WORDS = {"Low": 200, "Medium": 600, "High": 1700}
+
+_MD_IMAGE_RE = re.compile(
+    r"!\[[^\]]*\]\([^)]*\)(?:\n[ \t]*[*_][^\n]*[*_][ \t]*)?"
+)
+_FIGURE_CAPTION_LINE = re.compile(
+    r"^[ \t]*(?:(?:\*+|_)\s*)?Figure\s*(?:\d+\s*)?(?:\*+|_)?\s*:.*$",
+    re.IGNORECASE,
+)
 
 
 def _prose_word_count(text: str) -> int:
-    """Words of actual prose: code fences, Markdown table rows and callout
-    blocks don't count, since none of those is what the Length setting is
-    really about. Callouts are extra to the target (like Summary and
-    Terminology), so the body still has to reach the floor without them."""
+    """Words of actual prose: callout blocks, fenced code (diagrams, Vega,
+    structured blocks, image-search requests), Markdown tables, figure
+    captions and Markdown images are visual enrichment or recaps rather than
+    prose, so none of them counts toward the Length setting. Visual
+    enrichment is extra to the target (like Summary and Terminology), so the
+    body still has to reach the floor without it."""
     body = callouts.strip_callouts(text or "")
     body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
-    body = "\n".join(l for l in body.splitlines() if not l.strip().startswith("|"))
+    body = _MD_IMAGE_RE.sub("", body)
+    body = "\n".join(
+        l for l in body.splitlines()
+        if not l.strip().startswith("|") and not _FIGURE_CAPTION_LINE.match(l)
+    )
     return len(re.findall(r"[A-Za-z']+", body))
 
 
@@ -1192,6 +1209,17 @@ _RECAP_TITLE = re.compile(
 )
 
 
+def _recap_tail_start(text: str) -> int | None:
+    """Index where a trailing Summary/Terminology run begins, or None."""
+    body = text or ""
+    cut = None
+    for m in reversed(list(_HEADING_LINE.finditer(body))):
+        if not _RECAP_TITLE.match(m.group(1).strip()):
+            break
+        cut = m.start()
+    return cut if cut is not None and cut > 0 else None
+
+
 def _body_word_count(text: str) -> int:
     """Prose words in the *body* — the trailing Summary and Terminology
     sections are excluded.
@@ -1199,14 +1227,29 @@ def _body_word_count(text: str) -> int:
     The Length setting describes how much substance to write; the recap and the
     glossary at the end sit on top of that rather than counting towards it."""
     body = text or ""
-    cut = None
-    for m in reversed(list(_HEADING_LINE.finditer(body))):
-        if not _RECAP_TITLE.match(m.group(1).strip()):
-            break
-        cut = m.start()
-    if cut is not None and cut > 0:
+    cut = _recap_tail_start(body)
+    if cut is not None:
         body = body[:cut]
     return _prose_word_count(body)
+
+
+def _splice_extension(base: str, addition: str) -> str:
+    """Insert length-extension prose before a closing Summary/Terminology tail.
+
+    The extension prompt asks the model for only the new prose, which streams
+    at the end of the draft. If the draft already ends with a Summary /
+    Terminology block, leaving it there would bury the recap in the middle of
+    the section (and _body_word_count would keep cutting at the old recap), so
+    move the added prose ahead of that tail before the revised text is saved."""
+    add = (addition or "").strip()
+    if not add:
+        return base
+    cut = _recap_tail_start(base)
+    if cut is None:
+        return base.rstrip() + "\n\n" + add + "\n"
+    before = base[:cut].rstrip()
+    tail = base[cut:].lstrip()
+    return before + "\n\n" + add + "\n\n" + tail
 
 
 # How many full-text feedback rounds may be spent bringing an out-of-range
@@ -1312,10 +1355,72 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
         meta: dict = {}
         continuations = 0
         extensions = 0
+        extension_active = False
+        extension_base = ""
         round_messages = messages
         usage_totals = {"prompt_tokens": 0, "completion_tokens": 0,
                         "total_tokens": 0, "cached_tokens": 0,
                         "reasoning_tokens": 0, "rounds": 0}
+        quota_rounds = 0
+        quota_checked = False
+
+        def _enforce_quotas(current_text):
+            """Bring every enabled enrichment count into its quota.
+
+            A repair round returns the complete revised Markdown, which
+            replaces the streamed/saved text (sent as a revise event, like
+            resolved images). Feedback lists every enabled category at once —
+            Length and the other enrichment counts are independent. Called
+            again after a length extension in case the extension changed an
+            enrichment count."""
+            nonlocal quota_rounds
+            if not (quota_targets and start_payload.get("mode") == "content"):
+                return current_text
+            while quota_rounds < MAX_QUOTA_REPAIRS:
+                counts = _enrichment_counts(current_text)
+                feedback = _quota_feedback_prompt(counts, quota_targets, diagram_kinds)
+                if feedback is None:
+                    print(f"[app] enrichment quotas met: {counts}",
+                          file=sys.stderr, flush=True)
+                    break
+                quota_rounds += 1
+                print(f"[app] enrichment counts {counts} vs {quota_targets} — "
+                      f"quota repair {quota_rounds}/{MAX_QUOTA_REPAIRS}",
+                      file=sys.stderr, flush=True)
+                yield _sse("status", {"message":
+                    "Balancing images, diagrams and callouts…"})
+                repair_messages = messages + [
+                    {"role": "assistant", "content": current_text},
+                    {"role": "user", "content": feedback},
+                ]
+                meta.clear()
+                repair_parts: list[str] = []
+                for piece in llm.stream_chat(repair_messages, meta=meta):
+                    repair_parts.append(piece)
+                u = meta.get("usage")
+                if isinstance(u, dict):
+                    for k in ("prompt_tokens", "completion_tokens", "total_tokens",
+                              "cached_tokens", "reasoning_tokens"):
+                        usage_totals[k] += int(u.get(k) or 0)
+                    usage_totals["rounds"] += 1
+                candidate = "".join(repair_parts).strip()
+                if not candidate:
+                    print("[app] quota repair returned empty text — keeping the "
+                          "previous response", file=sys.stderr, flush=True)
+                    break
+                if meta.get("truncated") or (
+                        meta.get("incomplete") and _looks_unfinished(candidate)):
+                    print("[app] quota repair was cut off — keeping the previous "
+                          "complete response", file=sys.stderr, flush=True)
+                    break
+                current_text = candidate
+                yield _sse("revise", {"text": current_text})
+            if quota_rounds:
+                print(f"[app] enrichment counts after repair: "
+                      f"{_enrichment_counts(current_text)} (targets {quota_targets})",
+                      file=sys.stderr, flush=True)
+            return current_text
+
         try:
             while True:
                 meta.clear()
@@ -1346,26 +1451,45 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 if not meta.get("truncated") and not (
                         meta.get("incomplete") and _looks_unfinished(text)
                         and start_payload.get("mode") in ("content", "spark")):
-                    # The reply finished on its own. If the Length setting asked
-                    # for more than it produced, ask for the missing depth now —
-                    # once — instead of saving a section that is half the length
-                    # the user selected.
+                    # The reply finished on its own. If this round supplied a
+                    # length extension, move its new prose ahead of any closing
+                    # Summary/Terminology tail before re-checking quotas or
+                    # saving. Then enforce enrichment quotas BEFORE checking
+                    # Length: a quota repair rewrites the whole section and
+                    # could otherwise trim the prose after the length check had
+                    # already passed. The length check measures prose only, so
+                    # visual enrichment never hides a short body.
+                    if extension_active:
+                        addition = text[len(extension_base):]
+                        text = _splice_extension(extension_base, addition)
+                        extension_active = False
+                        extension_base = ""
+                        yield _sse("revise", {"text": text})
+                    text = yield from _enforce_quotas(text)
+                    quota_checked = True
                     written = _body_word_count(text)
                     if (min_words and extensions < MAX_LENGTH_EXTENSIONS
                             and written < min_words):
                         extensions += 1
+                        extension_active = True
+                        extension_base = text
                         print(f"[app] {start_payload.get('mode')} finished at "
                               f"{written} prose words, under the {min_words}-word "
                               f"floor — asking the model to extend",
                               file=sys.stderr, flush=True)
                         yield _sse("status", {"message":
-                            f"{written} words so far — extending to the requested "
-                            "length…"})
+                            f"{written} prose words so far — extending to the "
+                            "requested length…"})
+                        # Ask for roughly the missing amount plus a little
+                        # margin — without a figure, small models can add
+                        # 500+ words for a 50-word gap and overshoot the
+                        # Length setting's target range.
+                        needed = max(120, min_words - written + 150)
                         round_messages = messages + [
                             {"role": "assistant", "content": text},
                             {"role": "user", "content": prompt_store.get(
                                 "shared.length_extension", written=written,
-                                target=min_words)},
+                                target=min_words, needed=needed)},
                         ]
                         continue
                     break
@@ -1399,56 +1523,17 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 # than letting the end of the section look deliberate.
                 yield _sse("status", {"message":
                     "The response ended before it finished — this may be cut short."})
-            # Enforce the independent enrichment quotas. Re-count after each
-            # repair round; a round returns the complete revised Markdown and
-            # replaces the streamed/saved text (sent as a revise event, like
-            # resolved images). Length and the other enrichment counts are
-            # independent — feedback lists every enabled category at once.
-            if quota_targets and start_payload.get("mode") == "content":
-                quota_rounds = 0
-                while quota_rounds < MAX_QUOTA_REPAIRS:
-                    counts = _enrichment_counts(text)
-                    feedback = _quota_feedback_prompt(counts, quota_targets, diagram_kinds)
-                    if feedback is None:
-                        print(f"[app] enrichment quotas met: {counts}",
-                              file=sys.stderr, flush=True)
-                        break
-                    quota_rounds += 1
-                    print(f"[app] enrichment counts {counts} vs {quota_targets} — "
-                          f"quota repair {quota_rounds}/{MAX_QUOTA_REPAIRS}",
-                          file=sys.stderr, flush=True)
-                    yield _sse("status", {"message":
-                        "Balancing images, diagrams and callouts…"})
-                    repair_messages = messages + [
-                        {"role": "assistant", "content": text},
-                        {"role": "user", "content": feedback},
-                    ]
-                    meta.clear()
-                    repair_parts: list[str] = []
-                    for piece in llm.stream_chat(repair_messages, meta=meta):
-                        repair_parts.append(piece)
-                    u = meta.get("usage")
-                    if isinstance(u, dict):
-                        for k in ("prompt_tokens", "completion_tokens", "total_tokens",
-                                  "cached_tokens", "reasoning_tokens"):
-                            usage_totals[k] += int(u.get(k) or 0)
-                        usage_totals["rounds"] += 1
-                    candidate = "".join(repair_parts).strip()
-                    if not candidate:
-                        print("[app] quota repair returned empty text — keeping the "
-                              "previous response", file=sys.stderr, flush=True)
-                        break
-                    if meta.get("truncated") or (
-                            meta.get("incomplete") and _looks_unfinished(candidate)):
-                        print("[app] quota repair was cut off — keeping the previous "
-                              "complete response", file=sys.stderr, flush=True)
-                        break
-                    text = candidate
-                    yield _sse("revise", {"text": text})
-                if quota_rounds:
-                    print(f"[app] enrichment counts after repair: "
-                          f"{_enrichment_counts(text)} (targets {quota_targets})",
-                          file=sys.stderr, flush=True)
+            # A response that stayed cut after every continuation skipped the
+            # finished-branch pass — still put any partial extension ahead of
+            # the recap tail and enforce quotas so saved text is balanced.
+            if extension_active:
+                addition = text[len(extension_base):]
+                text = _splice_extension(extension_base, addition)
+                extension_active = False
+                extension_base = ""
+                yield _sse("revise", {"text": text})
+            if not quota_checked:
+                text = yield from _enforce_quotas(text)
             if resolve_images_book_id:
                 original = text
                 full = original
