@@ -246,8 +246,16 @@ def _rasterize_all_mermaid(chapter_html: list[str], bag: "_AssetBag", lite: bool
         it = iter(group)
 
         def repl(m: re.Match, _it=it) -> str:
-            e = next(_it)
-            if "asset" not in e:
+            # When `kinds` limits rasterization (e.g. Pages rasterizes only
+            # Mermaid), the regex still visits every figure in the chapter:
+            # skip figures of another kind WITHOUT consuming an entry from
+            # this chapter's selected-kind iterator. Consuming one here
+            # shifted every later image onto the wrong figure (and could
+            # exhaust the iterator, aborting the whole rasterization pass).
+            if kinds is not None and m.group("kind") not in kinds:
+                return m.group(0)
+            e = next(_it, None)
+            if e is None or "asset" not in e:
                 return m.group(0)
             # Display size in CSS pixels — the actual cropped-to-content raster
             # (out_w/out_h, set in _rasterize_batch) can be taller than the

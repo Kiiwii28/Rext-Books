@@ -220,6 +220,14 @@ For out-of-memory, concurrency is the lever, and *less* of it is the fix:
   unaffected. Verified locally: two PDF exports requested at once finish in
   4.0 s and 7.6 s (one waited), wall time 7.6 s — with two browsers they would
   have run in parallel at double the peak memory.
+- **Large PDFs are automatically split into memory-bounded passes** (`export.py`):
+  chapters/major headings are chunked under per-pass limits that shrink when
+  the container's cgroup memory limit is detected (512 MB Render free gets the
+  strictest profile); images are localised/resized, Lite compresses each chunk
+  before merging, and the merged PDF gets its outline, running headers, page
+  numbers and contents links restored. Watch the logs for
+  `[export] large book: rendering PDF in N chunk(s)` — if that appears, a huge
+  book is no longer one giant Chromium render.
 - **Chromium runs container-friendly flags** (`pdfgen._MEMORY_FLAGS`), the
   important one being `--disable-dev-shm-usage` — Docker's `/dev/shm` is 64 MB
   by default and Chromium's renderer crashes or gets OOM-killed without it.

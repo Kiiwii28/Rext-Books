@@ -9,6 +9,59 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-27 14:00 (Render large-PDF chunking + Pages Mermaid/Vega rasterization)
+
+- **Problem 1 — large PDF exports crashed the Render site.** A whole textbook in
+  one headless-Chrome pass exceeded Render's free 512 MB container: the renderer
+  held every image bitmap and diagram SVG in memory at once, and an OOM killed
+  the service. `export.py` now splits large books into memory-bounded browser
+  passes:
+  - `book_to_html` was factored into `_book_html_parts` / `_html_shell`;
+    `_split_chapter_for_pdf` splits at page-breaking `h2.major-heading` headings,
+    `_split_oversized_pdf_segment` splits one huge heading subtree at h3-h6 as a
+    last resort, and `_pdf_chunk_plan` packs segments under per-pass limits.
+  - `_pdf_chunk_limits` reads Linux cgroup v2/v1 memory limits (when present):
+    ≤700 MB containers (Render free 512 MB) get 110k HTML chars / 5 images /
+    9 diagrams / 1200 px per pass; ≤1500 MB gets 150k / 6 / 12 / 1300 px;
+    otherwise 180k / 8 / 18 / 1400 px.
+  - `_localise_pdf_images` / `_pdf_image_target` resolve local `/assets/...` and
+    remote images to resized local temp files (fetched once per source across
+    chunks) so Chrome never decodes full-size photos or re-fetches assets.
+  - `_render_chunked_pdf` renders each chunk as a `file://` page (cover + TOC in
+    chunk 0 only), compresses each chunk immediately when Lite is on
+    (`chunked_lite_done` skips the global post-merge compress), then `_merge_pdfs`
+    merges the chunk PDFs with pypdf, preserving each chunk's outline.
+  - After merging, the existing page-number and running-header passes run on the
+    full PDF; `_restore_toc_links` rebuilds contents-page link annotations from
+    `_toc_heading_titles` (all TOC levels 1-3) and the outline page map, stripping
+    the partial chunk-0 links first. `_assert_rendered_book` and the small-book
+    single-pass preview-URL path are unchanged.
+- **Problem 2 — Pages "Diagrams as images" left diagrams in Obsidian's live
+  rendering/theme and did not rasterize Vega.** `pages.py` now rasterizes both
+  Mermaid and Vega-Lite fences: `_rasterize_book_diagrams` renders the book once
+  through the shared headless-Chrome DOM dump and `epub._rasterize_all_mermaid`
+  (all kinds), then `_replace_diagram_fences` swaps each ` ```mermaid ` /
+  ` ```vega ` fence for `![[image.png]]` (or leaves it live when that figure
+  failed). `_pages_render_order` reorders each node's children to put its own
+  section before nested subheadings, matching Pages' note-writing order so
+  image↔fence positional matching stays correct for nested trees. Separately,
+  `epub._rasterize_all_mermaid`'s filtered-`kinds` replacer no longer consumes an
+  iterator entry when skipping a non-selected figure kind (an exhausted iterator
+  used to abort the whole rasterization pass). Export dialog hint updated.
+- **Tests**: forced 3-chunk synthetic PDF (book with Mermaid, local image, two
+  chapters): 5 pages, 5 TOC link annotations pointing at the right pages
+  (2,2,3,4,4), outline/headers/page numbers correct; same with Lite on;
+  single-pass small book through the live scratch preview URL still renders;
+  earlier full Business Management chunked export (13 chunks, 450 pages,
+  36.2 MB, outline 93 entries, headers/numbers) and 512-profile chunk-count
+  checks stand; pypdf merge of a 450-page/36 MB PDF peaked ~98 MB Python
+  allocations. Pages mixed Mermaid+Vega probe produced two PNGs and zero live
+  fences; nested-tree probe verified Parent→img1 (own section), Nested
+  child→img2, Leaf→img3; viewed rasterized Mermaid and Vega PNGs to confirm
+  themed rendering (Mermaid flowchart, Vega bar chart with axes/bars). Docs
+  updated (`README.md`, `CLAUDE.md`, `experiments/render/README.md`); portable
+  copy synced and dev server restarted.
+
 ## 2026-12-26 08:50 (Length counts prose only; visual enrichment no longer shortens the text)
 
 - **Problem**: with independent image/diagram/callout quotas enabled, the model was

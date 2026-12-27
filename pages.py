@@ -42,8 +42,10 @@ from rendering import strip_unresolved_image_placeholders
 
 _IMG_MD = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 _INVALID_CHARS = re.compile(r'[\\/:*?"<>|]')
-_MERMAID_FENCE = re.compile(r"```mermaid\s*\n.*?```\n?", re.DOTALL | re.IGNORECASE)
-_RASTERIZED_MERMAID_IMG = re.compile(r'<figure class="mermaid-figure"><img src="([^"]+)"')
+_DIAGRAM_FENCE = re.compile(r"```(?:mermaid|vega)\s*\n.*?```\n?", re.DOTALL | re.IGNORECASE)
+_DIAGRAM_FIGURE_ANY = re.compile(
+    r'<figure class="(?:mermaid|vega)-figure">.*?</figure>', re.DOTALL)
+_RASTERIZED_IMG = re.compile(r'<img\b[^>]*\bsrc="([^"]+)"')
 
 
 def _safe_name(title: str, used_lower: set[str]) -> str:
@@ -83,42 +85,66 @@ def _rewrite_images(content: str, bag: _AssetBag) -> str:
     return _IMG_MD.sub(repl, content)
 
 
-def _rasterize_book_mermaid(book: dict, exclude_ids: set, bag: _AssetBag, lite: bool) -> list[str]:
+def _pages_render_order(nodes: list[dict]) -> list[dict]:
+    """Clone a node tree in the order Pages writes its Markdown fences.
+
+    Pages puts a node's own section content BEFORE its child notes, whereas
+    book_to_html's tree walk renders children in stored order (the frontend
+    keeps a subheading's section child last, after nested subheadings). The
+    rasterizer matches images to ```mermaid/```vega fences by position, so
+    the render tree must visit section content first at every node or later
+    diagrams get paired with the wrong image."""
+    out: list[dict] = []
+    for node in nodes:
+        copy = dict(node)
+        kids = list(node.get("children") or [])
+        sections = [c for c in kids if c.get("type") == "section"]
+        others = [c for c in kids if c.get("type") != "section"]
+        copy["children"] = [dict(s) for s in sections] + _pages_render_order(others)
+        out.append(copy)
+    return out
+
+
+def _rasterize_book_diagrams(book: dict, exclude_ids: set, bag: _AssetBag,
+                             lite: bool) -> list[str | None]:
     """Render the whole book once — the same headless-Chrome pass the EPUB
-    export uses to resolve Mermaid to real SVG — then rasterize every
-    diagram found (reusing epub.py's batching/cropping code as-is) and
-    return the resulting ``![[filename]]`` embed for each one, in the same
-    left-to-right, depth-first order the diagrams themselves appear in the
-    book. The caller substitutes them 1:1 into each section's own
-    ```mermaid``` fences encountered in that same order while walking the
-    node tree — the two traversals visit the same filtered node set in the
-    same order, so position alone is enough to correlate them without
-    needing to track which diagram belongs to which section explicitly.
+    export uses to resolve diagrams to real SVG — then rasterize every
+    Mermaid and Vega-Lite figure found (reusing epub.py's batching/cropping
+    code as-is). Returns one entry per rendered figure in document order:
+    the output image filename, or None when that figure stayed as live SVG.
+    The caller substitutes these 1:1 into each section's own
+    ```mermaid / ```vega fences encountered in the same Pages note order;
+    None leaves that fence untouched.
 
     Returns an empty list (fences are then left untouched, still valid
     Markdown) if no headless browser/Pillow is available, or rendering
     fails for any reason — this is a nice-to-have, never a reason to break
     the whole export."""
     try:
-        html_doc = _export.book_to_html(book, None, exclude_ids)
+        nodes = _export.filter_book_nodes(book.get("nodes") or [], exclude_ids)
+        render_book = {**book, "nodes": _pages_render_order(nodes)}
+        html_doc = _export.book_to_html(render_book, None, None)
         if not pdfgen.available():
             return []
         with tempfile.TemporaryDirectory(prefix="rext-pages-render-") as d:
             html_path = Path(d) / "preview.html"
             html_path.write_text(html_doc, encoding="utf-8")
             dumped = pdfgen.dump_rendered_dom(html_path.as_uri())
-        out_html = _epub._rasterize_all_mermaid([dumped], bag, lite=lite,
-                                                 kinds=("mermaid",))[0]
-        return [m.group(1).rsplit("/", 1)[-1] for m in _RASTERIZED_MERMAID_IMG.finditer(out_html)]
+        out_html = _epub._rasterize_all_mermaid([dumped], bag, lite=lite)[0]
+        refs: list[str | None] = []
+        for fig in _DIAGRAM_FIGURE_ANY.finditer(out_html):
+            m = _RASTERIZED_IMG.search(fig.group(0))
+            refs.append(m.group(1).rsplit("/", 1)[-1] if m else None)
+        return refs
     except Exception:
         return []
 
 
-def _replace_mermaid_fences(content: str, mermaid_iter) -> str:
+def _replace_diagram_fences(content: str, diagram_iter) -> str:
     def repl(m: re.Match) -> str:
-        name = next(mermaid_iter, None)
-        return f"![[{name}]]" if name else m.group(0)   # ran out — leave this one as a live fence
-    return _MERMAID_FENCE.sub(repl, content)
+        name = next(diagram_iter, None)
+        return f"![[{name}]]" if name else m.group(0)   # ran out / failed — leave this one as a live fence
+    return _DIAGRAM_FENCE.sub(repl, content)
 
 
 class _Node:
@@ -178,19 +204,19 @@ def _build_tree(nodes: list[dict], dir_path: str, numbered: bool = False,
 
 
 def _write_notes(tree_nodes: list["_Node"], parent: "_Node", bag: _AssetBag,
-                 files: dict[str, str], mermaid_iter) -> None:
+                 files: dict[str, str], diagram_iter) -> None:
     for node in tree_nodes:
         parts = [f"*Part of [[{parent.path}|{parent.title}]]*"]
         body = strip_unresolved_image_placeholders((node.section or {}).get("content") or "").strip()
         if body:
-            body = _replace_mermaid_fences(body, mermaid_iter)
+            body = _replace_diagram_fences(body, diagram_iter)
             parts.append(_rewrite_images(body, bag).strip())
         if node.children:
             parts.append("## Contents\n" + "\n".join(
                 f"- [[{c.path}|{c.title}]]" for c in node.children))
         files[f"{node.path}.md"] = "\n\n".join(parts).strip() + "\n"
         if node.children:
-            _write_notes(node.children, node, bag, files, mermaid_iter)
+            _write_notes(node.children, node, bag, files, diagram_iter)
 
 
 def book_to_pages(book: dict, base_url: str, exclude_ids: set | None = None,
@@ -205,11 +231,11 @@ def book_to_pages(book: dict, base_url: str, exclude_ids: set | None = None,
     tree = _build_tree(nodes, root_name, numbered)
     root = _Node("__root__", title, f"{root_name}/{root_name}")
 
-    mermaid_images = (
-        _rasterize_book_mermaid(book, exclude_ids, bag, lite) if diagrams_as_images else []
+    diagram_images = (
+        _rasterize_book_diagrams(book, exclude_ids, bag, lite) if diagrams_as_images else []
     )
     files: dict[str, str] = {}
-    _write_notes(tree, root, bag, files, iter(mermaid_images))
+    _write_notes(tree, root, bag, files, iter(diagram_images))
 
     toc = [f"# {title}"]
     author = config.get_author()

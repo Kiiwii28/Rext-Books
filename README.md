@@ -297,7 +297,9 @@ Open <http://127.0.0.1:5000>.
   Because the editor needs the existing keys to be able to regenerate them, its
   endpoint is admin-only and is the one response that includes real keys — never
   send it to anyone without an admin passcode.
-- **Export** — **PDF** (15 palettes), **EPUB**, **Markdown**, or **JSON + images**
+- **Export** — **PDF** (15 palettes), **EPUB**, **Pages** (an Obsidian-ready vault
+  zip; tick **Diagrams as images** to rasterize both Mermaid and Vega-Lite
+  diagrams), **Markdown**, or **JSON + images**
   (a `.zip` holding the book's own JSON plus an `Images/` folder with every picture
   it references, so a re-import keeps the pictures instead of showing broken
   links). **Content to include** in the Export dialog picks which parts of the
@@ -329,6 +331,16 @@ tracks pagination exactly (so it's correct even when content reflows across
 pages as the book grows). Only the headless-Chrome path builds it; the
 WeasyPrint and browser-print-dialog fallbacks below don't.
 
+**Large books are rendered in memory-bounded chunks automatically.** A whole
+textbook in one Chromium pass can exhaust a small hosted instance (Render's free
+container has 512 MB), so the exporter splits at chapter/major-heading page
+breaks, resizes and localises images, renders each chunk in its own browser
+pass, and merges the results with `pypdf` — then restores running headers,
+page numbers, the outline and clickable contents links across the merged PDF.
+The per-pass budget shrinks further when a Linux cgroup memory limit is
+detected. Small books still use one pass; the export dialog and output are the
+same, and Lite mode compresses each chunk before merging so the peak stays low.
+
 Detection is automatic (`GET /health` → `pdfEngine`). Set `REXTBOOKS_CHROME` to a
 browser path to override. As a headless-server alternative you can
 `pip install weasyprint` (needs Pango/cairo) — it's used if no browser is found.
@@ -347,20 +359,21 @@ heading/subheading tree. Chapters split one-per-top-level-heading, every image
 don't fetch anything over the network, and CSS that wraps long code/tables and
 caps image height so nothing overflows a reader's screen.
 
-**Mermaid diagrams are rasterized to PNG, not shipped as live SVG.** One
+**Mermaid and Vega-Lite diagrams are rasterized to PNG, not shipped as live SVG.** One
 headless-Chrome pass (loaded from a temp *file*, not the live `/preview` URL —
 see below) renders every diagram the same way the PDF/app do, but Mermaid's
-SVG output uses `foreignObject` (HTML labels embedded in SVG) and 8-digit
-alpha-hex colours, both of which plenty of EPUB readers handle poorly (dropped
-label text, solid-black shapes are the typical failure). So instead every
-diagram gets screenshotted (at 2x for crisp high-DPI rendering) and embedded
-as a plain image — same look everywhere, at the cost of no longer being
-vector. A book can have 100+ diagrams, so they're stacked into a handful of
-tall batch screenshots and cropped apart with Pillow rather than launching a
-Chrome instance per diagram (which took minutes on a 130-diagram book; batched,
-it's under a minute). If Pillow or a headless browser isn't available, a
-diagram silently stays as live inline SVG (or, with no browser at all, plain
-text) rather than failing the export.
+SVG output uses `foreignObject` (HTML labels embedded in SVG), 8-digit
+alpha-hex colours, and Obsidian-style live renderers can substitute their own
+theme, all of which EPUB readers/Pages vaults handle poorly (dropped label
+text, solid-black shapes, or the wrong colours are the typical failure). So
+instead every Mermaid/Vega diagram gets screenshotted (at 2x for crisp
+high-DPI rendering) and embedded as a plain image — same look everywhere, at
+the cost of no longer being vector. A book can have 100+ diagrams, so they're
+stacked into a handful of tall batch screenshots and cropped apart with Pillow
+rather than launching a Chrome instance per diagram (which took minutes on a
+130-diagram book; batched, it's under a minute). If Pillow or a headless
+browser isn't available, a diagram silently stays as live inline SVG (or, with
+no browser at all, plain text) rather than failing the export.
 
 The initial render loads a **temp file**, not the running server's own
 `/preview` URL — if it renders from `/preview`, Chrome's request lands back on

@@ -9,25 +9,35 @@ PDF rendering, in order of preference:
 
 from __future__ import annotations
 
+import hashlib
 import html as _html
 import json
+import mimetypes
 import re
+import sys
+import tempfile
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from urllib.parse import quote
 
 import importlib.util
 
 import pypdf
+import requests
+from pypdf.annotations import Link as _PdfLink
+from pypdf.generic import ArrayObject as _PdfArray, Fit as _PdfFit, NameObject as _PdfName
 from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as _rl_canvas
+from werkzeug.utils import secure_filename
 
 import callouts
 import compress
 import config
 import palettes
 import pdfgen
+import store
 import structured_blocks
 from rendering import render_markdown, strip_unresolved_image_placeholders
 
@@ -334,7 +344,15 @@ def _doc_css(p: dict[str, str]) -> str:
     """
 
 
-def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set | None = None) -> str:
+def _book_html_parts(book: dict, palette_name: str | None = None,
+                     exclude_ids: set | None = None):
+    """The pieces of a book's rendered HTML: palette, escaped title, the
+    cover + table-of-contents block, and each top-level chapter's HTML.
+
+    Keeping the chapters separate lets PDF export split a large book into
+    smaller headless-Chrome passes (see _render_chunked_pdf) without changing
+    the layout a single-pass render produces: every chapter already starts on
+    a fresh page via CSS (`section.chapter { break-before: page }`)."""
     p = palettes.get(palette_name)
     exclude_ids = exclude_ids or set()
     esc = _html.escape
@@ -344,6 +362,7 @@ def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set |
 
     toc: list[str] = []
     body: list[str] = []
+    chapters: list[str] = []
 
     def walk(nodes: list[dict], level: int, container_title: str, in_toc: bool) -> None:
         heading_i = 0   # position among this call's own rendered heading siblings
@@ -359,6 +378,7 @@ def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set |
             ntitle_raw = n.get("title") or "Untitled"
             ntitle = esc(ntitle_raw)
             tag = f"h{min(level, 6)}"
+            body_start = len(body)
             if level == 1:
                 body.append(f'<section class="chapter"><h1 id="{nid}">{ntitle}</h1>')
             else:
@@ -383,30 +403,44 @@ def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set |
             if level == 1:
                 toc.append("</ol></li>")
                 body.append("</section>")
+                chapters.append("".join(body[body_start:]))
             elif in_toc and level == 2:
                 toc.append("</ol></li>")
 
     walk(book.get("nodes") or [], 1, title, True)
-    joined = "".join(body)
-    has_mermaid = 'class="mermaid"' in joined
-    has_vega = 'class="vega"' in joined
+    if not chapters and body:
+        # A malformed book with content outside a level-1 heading still exports.
+        chapters.append("".join(body))
 
-    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<title>{title}</title><style>{_doc_css(p)}</style></head><body>
-<div class="content">
-<div class="cover">
+    cover_html = f"""<div class="cover">
   <h1>{title}</h1><div class="band"></div>
   {f'<div class="topic">{config.format_blurb(topic)}</div>' if topic else ''}
   {f'<div class="author">by {author}</div>' if author else ''}
   <div class="date">Generated {date.today().isoformat()} &middot; Rextbooks</div>
-</div>
-<nav class="toc"><h2>Contents</h2><ol>{''.join(toc)}</ol></nav>
-{''.join(body)}
+</div>"""
+    toc_html = f'<nav class="toc"><h2>Contents</h2><ol>{"".join(toc)}</ol></nav>'
+    return p, title, cover_html, toc_html, chapters
+
+
+def _html_shell(p: dict[str, str], title: str, content_html: str,
+                has_mermaid: bool, has_vega: bool) -> str:
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>{title}</title><style>{_doc_css(p)}</style></head><body>
+<div class="content">
+{content_html}
 </div>
 {_BROKEN_IMG_SCRIPT}
 {_mermaid_script(p) if has_mermaid else ''}
 {_vega_script(p) if has_vega else ''}
 </body></html>"""
+
+
+def book_to_html(book: dict, palette_name: str | None = None, exclude_ids: set | None = None) -> str:
+    p, title, cover_html, toc_html, chapters = _book_html_parts(book, palette_name, exclude_ids)
+    content = cover_html + "\n" + toc_html + "\n" + "".join(chapters)
+    has_mermaid = 'class="mermaid"' in content
+    has_vega = 'class="vega"' in content
+    return _html_shell(p, title, content, has_mermaid, has_vega)
 
 
 _BROKEN_IMG_SCRIPT = (
@@ -672,6 +706,28 @@ def _vega_script(p: dict[str, str]) -> str:
     )
 
 
+def _toc_heading_titles(nodes: list[dict], exclude_ids: set) -> set[str]:
+    """Every heading/subheading title the contents page lists (levels 1-3,
+    matching _book_html_parts' TOC rules). Used to rebuild clickable TOC
+    links after a chunked PDF render, since the chunks lose the cross-chunk
+    link targets Chrome would otherwise create."""
+    titles: set[str] = set()
+
+    def walk(ns: list[dict], level: int, in_toc: bool) -> None:
+        for n in ns:
+            if n.get("id") in exclude_ids:
+                continue
+            if n.get("type") == "section":
+                continue
+            title = n.get("title") or "Untitled"
+            if in_toc and level <= 3:
+                titles.add(title)
+            walk(n.get("children") or [], level + 1, in_toc and level <= 2)
+
+    walk(nodes, 1, True)
+    return titles
+
+
 def _major_heading_titles(nodes: list[dict], exclude_ids: set) -> tuple[set[str], set[str]]:
     """Titles of every chapter (level 1) and "major" subheading (level 2,
     and not the first thing in its chapter) — the exact same classification
@@ -912,6 +968,66 @@ def _stamp_page_numbers(pdf_bytes: bytes, chapter_titles: set[str], major_titles
     return out.getvalue()
 
 
+def _restore_toc_links(pdf_bytes: bytes, chapter_titles: set[str],
+                       major_titles: set[str],
+                       toc_titles: set[str] | None = None) -> bytes:
+    """Re-create clickable contents-page links after a chunked render.
+
+    Chrome only creates an internal link annotation when the link's target
+    anchor exists in the same document pass. In a chunked export each chunk
+    carries only its own headings, so the contents page (in chunk 0) loses
+    links to every later chunk. Rebuild them from the same title positions /
+    outline page map the page-number stamper already derives, and drop the
+    surviving chunk-0 links first so a TOC line never gets two overlapping
+    annotations.
+
+    ``toc_titles`` should be every title listed on the contents page (the
+    TOC also shows minor subheadings that page numbering deliberately skips);
+    when omitted, falls back to the chapter/major-heading titles."""
+    all_titles = set(toc_titles) if toc_titles is not None else (chapter_titles | major_titles)
+    if not all_titles:
+        return pdf_bytes
+    try:
+        toc_positions = _toc_entry_positions(pdf_bytes, all_titles)
+        first_pages = _title_first_pages(pdf_bytes, all_titles, set())
+        if not toc_positions or not first_pages:
+            return pdf_bytes
+        reader = pypdf.PdfReader(BytesIO(pdf_bytes))
+        writer = pypdf.PdfWriter()
+        writer.append(reader)
+        toc_pages = {pos[0] for pos in toc_positions.values()}
+        for page_idx in toc_pages:
+            page = writer.pages[page_idx]
+            annots = page.get("/Annots")
+            if not annots:
+                continue
+            kept = [a for a in annots
+                    if str(a.get_object().get("/Subtype")) != "/Link"]
+            if kept:
+                page[_PdfName("/Annots")] = _PdfArray(kept)
+            else:
+                try:
+                    del page[_PdfName("/Annots")]
+                except KeyError:
+                    pass
+        for title, (page_idx, x, y) in toc_positions.items():
+            target = first_pages.get(title)
+            if target is None:
+                continue
+            width = max(60.0, len(title) * 6.2)
+            annotation = _PdfLink(
+                rect=(x - 2.0, y - 3.0, x + width, y + 11.0),
+                target_page_index=target,
+                fit=_PdfFit.fit(),
+            )
+            writer.add_annotation(page_number=page_idx, annotation=annotation)
+        out = BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    except Exception:
+        return pdf_bytes      # links are a convenience — never break the export
+
+
 def _assert_rendered_book(pdf: bytes) -> None:
     """Fail loudly if headless Chrome printed the preview route's JSON error
     page instead of the book.
@@ -933,21 +1049,330 @@ def _assert_rendered_book(pdf: bytes) -> None:
         )
 
 
+# --------------------------------------------------------------------------- #
+#  Large-book PDF chunking                                                    #
+# --------------------------------------------------------------------------- #
+#
+# A whole textbook in one Chromium pass is what kills a small hosted instance:
+# a 1,000-page-equivalent book (1M chars, dozens of images and 100+ diagrams)
+# makes the renderer hold every image bitmap and SVG in memory at once, and an
+# OOM there takes the whole service down with it. The same content rendered in
+# a few smaller Chrome passes and merged with pypdf keeps each render's peak
+# bounded — every chapter/major heading already starts on a new page, so
+# splitting at those boundaries preserves the layout.
+
+_PDF_CHUNK_MAX_HTML = 180_000     # HTML chars per headless-browser pass
+_PDF_CHUNK_MAX_IMAGES = 8         # embedded <img> elements per pass
+_PDF_CHUNK_MAX_DIAGRAMS = 18      # Mermaid/Vega figures per pass
+_PDF_PRINT_IMAGE_MAX_DIM = 1400   # px long edge for images in a chunked PDF
+_PDF_LITE_IMAGE_MAX_DIM = 1000
+
+
+def _container_memory_mb() -> int | None:
+    """The container's memory limit in MB when one is set (Linux cgroup
+    v1/v2), else None. Render's free/starter instances cap a container at
+    512 MB, where Chromium needs a much smaller per-pass budget than on a
+    laptop; reading the limit lets the chunker stay conservative there
+    without making every local/paid export needlessly slow."""
+    for raw_path in ("/sys/fs/cgroup/memory.max",
+                     "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            raw = Path(raw_path).read_text().strip()
+        except OSError:
+            continue
+        if not raw or raw == "max":
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if 0 < value < (1 << 50):          # ignore "unlimited" sentinel values
+            return value // (1024 * 1024)
+    return None
+
+
+def _pdf_chunk_limits() -> tuple[int, int, int, int]:
+    """(max html chars, max images, max diagrams, max image dimension) per
+    browser pass, scaled to the container's memory limit when one is known."""
+    limit = _container_memory_mb()
+    if limit is not None and limit <= 700:
+        return 110_000, 5, 9, 1200
+    if limit is not None and limit <= 1_500:
+        return 150_000, 6, 12, 1300
+    return (_PDF_CHUNK_MAX_HTML, _PDF_CHUNK_MAX_IMAGES,
+            _PDF_CHUNK_MAX_DIAGRAMS, _PDF_PRINT_IMAGE_MAX_DIM)
+
+_PDF_MAJOR_HEADING_SPLIT = re.compile(
+    r'(?=<h2 id="[^"]*" class="major-heading">)')
+_PDF_SUBHEADING_SPLIT = re.compile(
+    r'(?=<h[3-6] id="[^"]*"(?:\s[^>]*)?>)')
+_PDF_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_PDF_IMG_SRC_RE = re.compile(r'(\bsrc=")([^"]*)(")', re.IGNORECASE)
+
+
+def _pdf_segment_stats(html_text: str) -> tuple[int, int, int]:
+    """(html chars, images, Mermaid/Vega diagram fences) for chunk packing."""
+    return (
+        len(html_text),
+        len(re.findall(r"<img\b", html_text, re.IGNORECASE)),
+        len(re.findall(r'<pre class="(?:mermaid|vega)"', html_text, re.IGNORECASE)),
+    )
+
+
+def _split_chapter_for_pdf(chapter_html: str) -> list[str]:
+    """Split a chapter at its major-heading page breaks. Each later piece
+    keeps its h2.major-heading (which carries `break-before: page`) but no
+    longer wraps in `section.chapter`, so the page break happens once."""
+    open_tag = '<section class="chapter">'
+    close_tag = "</section>"
+    if not (chapter_html.startswith(open_tag) and chapter_html.endswith(close_tag)):
+        return [chapter_html]
+    inner = chapter_html[len(open_tag):-len(close_tag)]
+    parts = _PDF_MAJOR_HEADING_SPLIT.split(inner)
+    if len(parts) <= 1:
+        return [chapter_html]
+    out = [open_tag + parts[0] + close_tag]
+    out.extend(f'<section class="chapter-continued">{part}</section>' for part in parts[1:])
+    return out
+
+
+def _split_oversized_pdf_segment(segment: str,
+                                 limits: tuple[int, int, int, int]) -> list[str]:
+    """Last-resort split for one huge heading subtree — at structural/body
+    h3-h6 headings. This can introduce a page break where the single-pass PDF
+    would have flowed continuously, but only runs for a segment that on its
+    own would blow the chunk budget (better a slightly different page break
+    than an OOM-killed export)."""
+    max_html, max_images, max_diagrams, _max_dim = limits
+    stats = _pdf_segment_stats(segment)
+    if (stats[0] <= max_html and stats[1] <= max_images
+            and stats[2] <= max_diagrams):
+        return [segment]
+    m = re.match(r'(<section class="[^"]*">)(.*)(</section>)$', segment, re.DOTALL)
+    if not m:
+        return [segment]
+    open_tag, inner, close_tag = m.group(1), m.group(2), m.group(3)
+    parts = _PDF_SUBHEADING_SPLIT.split(inner)
+    if len(parts) <= 1:
+        return [segment]
+    out = [open_tag + parts[0] + close_tag]
+    out.extend(f'<section class="chapter-continued">{part}</section>' for part in parts[1:])
+    return out
+
+
+def _pdf_chunk_plan(segments: list[str], prefix_len: int,
+                    limits: tuple[int, int, int, int]) -> list[list[str]]:
+    """Greedily pack segments into browser passes under the memory budget."""
+    max_html, max_images, max_diagrams, _max_dim = limits
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    chars = images = diagrams = 0
+    first = True
+    for segment in segments:
+        sc, si, sd = _pdf_segment_stats(segment)
+        limit_chars = max(10_000, max_html - (prefix_len if first else 0))
+        if current and (
+            chars + sc > limit_chars
+            or images + si > max_images
+            or diagrams + sd > max_diagrams
+        ):
+            chunks.append(current)
+            current, chars, images, diagrams = [], 0, 0, 0
+            first = False
+        current.append(segment)
+        chars += sc
+        images += si
+        diagrams += sd
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _pdf_needs_chunking(chunks: list[list[str]], prefix_len: int,
+                        limits: tuple[int, int, int, int]) -> bool:
+    max_html, max_images, max_diagrams, _max_dim = limits
+    if len(chunks) > 1:
+        return True
+    if not chunks:
+        return False
+    c, i, d = _pdf_segment_stats("".join(chunks[0]))
+    return (c + prefix_len > max_html
+            or i > max_images or d > max_diagrams)
+
+
+def _pdf_image_target(src: str, img_dir: Path, base_url: str,
+                      max_dim: int) -> str | None:
+    """Resolve one `<img>` source to a local, print-sized temp file and return
+    its file:// URI, or None if it can't be fetched/decoded."""
+    if not src or src.startswith("data:"):
+        return None
+    raw: bytes | None = None
+    ext = ""
+    try:
+        if src.startswith("/assets/"):
+            parts = src.split("?", 1)[0].strip("/").split("/")
+            if len(parts) >= 3:
+                path = store.assets_dir(parts[1]) / secure_filename(parts[2])
+                if path.exists():
+                    raw = path.read_bytes()
+                    ext = path.suffix.lstrip(".").lower()
+        elif src.startswith(("http://", "https://")):
+            resp = requests.get(src, timeout=(5, 20),
+                                headers={"User-Agent": "Rextbooks/1.0"})
+            if resp.status_code < 400 and resp.content:
+                raw = resp.content
+                ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                ext = ((mimetypes.guess_extension(ctype) or "").lstrip(".")
+                       or Path(src.split("?", 1)[0]).suffix.lstrip(".").lower())
+        elif src.startswith("/") and base_url:
+            resp = requests.get(base_url.rstrip("/") + src, timeout=(5, 20),
+                                headers={"User-Agent": "Rextbooks/1.0"})
+            if resp.status_code < 400 and resp.content:
+                raw = resp.content
+                ext = Path(src.split("?", 1)[0]).suffix.lstrip(".").lower()
+    except Exception:
+        return None
+    if not raw:
+        return None
+    if ext == "jpeg":
+        ext = "jpg"
+    if ext not in ("png", "jpg", "gif", "webp", "svg"):
+        ext = "png"
+    if ext != "svg":
+        try:
+            raw = compress.shrink_image_bytes(raw, max_dim=max_dim, jpeg_quality=84)
+        except Exception:
+            pass
+    name = hashlib.sha1(src.encode("utf-8")).hexdigest()[:16] + "." + ext
+    target = img_dir / name
+    try:
+        target.write_bytes(raw)
+    except OSError:
+        return None
+    return target.as_uri()
+
+
+def _localise_pdf_images(html_text: str, img_dir: Path, cache: dict[str, str | None],
+                         base_url: str, max_dim: int) -> str:
+    """Point every <img> in a chunk at a local resized temp file (fetched once
+    per source across chunks). Keeps Chrome from decoding dozens of full-size
+    photos at once, and avoids the file:// page needing to phone home for its
+    own local `/assets/...` images."""
+    def repl_img(m: re.Match) -> str:
+        tag = m.group(0)
+
+        def repl_src(sm: re.Match) -> str:
+            src = _html.unescape(sm.group(2))
+            if src not in cache:
+                cache[src] = _pdf_image_target(src, img_dir, base_url, max_dim)
+            uri = cache[src]
+            if uri:
+                return f'{sm.group(1)}{_html.escape(uri, quote=True)}{sm.group(3)}'
+            if src.startswith("/") and not src.startswith("//") and base_url:
+                absolute = base_url.rstrip("/") + src
+                return f'{sm.group(1)}{_html.escape(absolute, quote=True)}{sm.group(3)}'
+            return sm.group(0)
+
+        return _PDF_IMG_SRC_RE.sub(repl_src, tag, count=1)
+
+    return _PDF_IMG_TAG_RE.sub(repl_img, html_text)
+
+
+def _merge_pdfs(paths: list[Path]) -> bytes:
+    writer = pypdf.PdfWriter()
+    readers = []
+    try:
+        for path in paths:
+            reader = pypdf.PdfReader(str(path))
+            readers.append(reader)
+            writer.append(reader)      # append() preserves each chunk's outline
+        out = BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    finally:
+        for reader in readers:
+            try:
+                reader.close()
+            except Exception:
+                pass
+
+
+def _render_chunked_pdf(*, p: dict[str, str], title: str, cover_html: str,
+                        toc_html: str, chunks: list[list[str]], base_url: str,
+                        lite: bool, image_max_dim: int) -> bytes:
+    max_dim = _PDF_LITE_IMAGE_MAX_DIM if lite else image_max_dim
+    total = len(chunks)
+    with tempfile.TemporaryDirectory(prefix="rext-pdf-chunks-") as d:
+        work = Path(d)
+        img_dir = work / "images"
+        img_dir.mkdir()
+        cache: dict[str, str | None] = {}
+        chunk_paths: list[Path] = []
+        for idx, chunk in enumerate(chunks):
+            prefix = (cover_html + "\n" + toc_html + "\n") if idx == 0 else ""
+            content = prefix + "".join(chunk)
+            content = _localise_pdf_images(content, img_dir, cache, base_url, max_dim)
+            has_mermaid = 'class="mermaid"' in content
+            has_vega = 'class="vega"' in content
+            html_path = work / f"chunk-{idx}.html"
+            html_path.write_text(_html_shell(p, title, content, has_mermaid, has_vega),
+                                 encoding="utf-8")
+            print(f"[export] PDF chunk {idx + 1}/{total}: rendering", file=sys.stderr, flush=True)
+            pdf_bytes = pdfgen.url_to_pdf(html_path.as_uri())
+            if lite:
+                # Compress while each pass is still small — doing it after
+                # merging all chunks would hold the whole book's images in
+                # Python memory at once, the exact kind of post-process OOM
+                # this chunking is meant to avoid.
+                pdf_bytes = compress.compress_pdf_images(pdf_bytes)
+            pdf_path = work / f"chunk-{idx}.pdf"
+            pdf_path.write_bytes(pdf_bytes)
+            del pdf_bytes
+            chunk_paths.append(pdf_path)
+        print(f"[export] merging {total} PDF chunk(s)", file=sys.stderr, flush=True)
+        return _merge_pdfs(chunk_paths)
+
+
 def book_to_pdf(book: dict, palette_name: str | None, base_url: str, exclude_ids: set | None = None,
                 lite: bool = False, page_numbers: bool = False, token: str = "") -> bytes:
     engine = pdf_engine()
+    chunked_lite_done = False
+    was_chunked = False
     if engine == "browser":
-        url = (
-            f"{base_url.rstrip('/')}/api/books/{book['id']}/preview"
-            f"?palette={quote(palette_name or '')}"
-        )
-        if exclude_ids:
-            url += f"&exclude={quote(','.join(exclude_ids))}"
-        # Headless Chrome has no session cookie; the token is what authorises
-        # this render for a book that belongs to the requesting browser.
-        if token:
-            url += f"&token={quote(token)}"
-        pdf = pdfgen.url_to_pdf(url)
+        limits = _pdf_chunk_limits()
+        p, title, cover_html, toc_html, chapters = _book_html_parts(
+            book, palette_name, exclude_ids)
+        segments: list[str] = []
+        for chapter in chapters:
+            segments.extend(_split_chapter_for_pdf(chapter))
+        # Split an individually oversized heading subtree before packing.
+        expanded: list[str] = []
+        for segment in segments:
+            expanded.extend(_split_oversized_pdf_segment(segment, limits))
+        segments = expanded
+        prefix_len = len(cover_html) + len(toc_html) + 2
+        chunks = _pdf_chunk_plan(segments, prefix_len, limits)
+        if _pdf_needs_chunking(chunks, prefix_len, limits):
+            print(f"[export] large book: rendering PDF in {len(chunks)} chunk(s)",
+                  file=sys.stderr, flush=True)
+            pdf = _render_chunked_pdf(
+                p=p, title=title, cover_html=cover_html, toc_html=toc_html,
+                chunks=chunks, base_url=base_url, lite=lite,
+                image_max_dim=limits[3])
+            was_chunked = True
+            chunked_lite_done = lite
+        else:
+            url = (
+                f"{base_url.rstrip('/')}/api/books/{book['id']}/preview"
+                f"?palette={quote(palette_name or '')}"
+            )
+            if exclude_ids:
+                url += f"&exclude={quote(','.join(exclude_ids))}"
+            # Headless Chrome has no session cookie; the token is what authorises
+            # this render for a book that belongs to the requesting browser.
+            if token:
+                url += f"&token={quote(token)}"
+            pdf = pdfgen.url_to_pdf(url)
         _assert_rendered_book(pdf)
         chapters, majors = set(), set()
         try:
@@ -971,7 +1396,13 @@ def book_to_pdf(book: dict, palette_name: str | None, base_url: str, exclude_ids
             pdf = _stamp_running_headers(pdf, headers, palettes.get(palette_name))
         except Exception:
             pass   # a running header is a nice-to-have — never let it break the export itself
-        if lite:
+        if was_chunked:
+            try:
+                toc_titles = _toc_heading_titles(book.get("nodes") or [], exclude_ids or set())
+                pdf = _restore_toc_links(pdf, chapters, majors, toc_titles)
+            except Exception:
+                pass
+        if lite and not chunked_lite_done:
             # A separate, independent post-process applied last regardless of
             # whether header stamping above succeeded — keeps the two features
             # from interacting (image XObjects are untouched by the header
