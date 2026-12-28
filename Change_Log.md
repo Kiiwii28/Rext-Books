@@ -9,6 +9,95 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-28 15:20 (Production GitHub Pages publishing)
+
+- **New backend** (`publish.py`): builds a static published library from the
+  real book tree — shared library page (`index.html`), `books.json` manifest,
+  `.nojekyll`, shared skin assets (`static/publish/publish.css`/`publish.js`
+  moved from the approved sample, so production and the experiment share one
+  copy), and per-book `books/<slug>/index.html` + `books/<slug>/assets/*`.
+  Uses `rendering.render_markdown` so callouts, structured blocks and diagrams
+  match the app; each book's export palette is snapshotted into the manifest
+  and baked as inline CSS variables (`skin_tokens`) at publish time. Publish
+  images are resized to 1800px max edge and recompressed with Pillow: opaque
+  PNGs convert to JPEG (far smaller/faster than PNG `optimize=True`),
+  transparent PNGs preserve alpha, remote images are fetched once, local
+  `/assets/<book>/...` paths and data URIs work. Benchmark on the largest book
+  (The Mind as a Machine, 89 sections): **60s / 18.0 MB → 13.7s / 12.1 MB**.
+- **Incremental, non-destructive GitHub sync** (`GitHubClient`): uses GitHub's
+  Git Data API with `base_tree`, skips unchanged blobs by git SHA, creates
+  blobs + tree entries only for changed/new files, deletes stale entries only
+  under the target book's folder (and the old folder when a slug is renamed),
+  creates a commit and updates the branch non-force. Bootstraps an empty repo
+  (initial commit + branch); retries non-fast-forward ref updates up to 4
+  times; rejects a slug owned by a different book id with 409; merges the
+  manifest so other published books stay untouched. Config from env:
+  `REXTBOOKS_PUBLISH_GITHUB_TOKEN` (fine-grained PAT, Contents read/write),
+  `REXTBOOKS_PUBLISH_GITHUB_REPO`, optional `..._BRANCH` (main),
+  `..._PATH` (docs), `..._BASE_URL` (derived from repo when omitted), plus
+  `REXTBOOKS_PUBLISH_GITHUB_API` for test overrides.
+- **Routes** (`app.py`): `GET /api/publish/status` (browser-safe status, never
+  the token), `GET /api/books/<id>/publish-info` and
+  `POST /api/books/<id>/publish` — admin-only via `_is_admin()`/`_admin_only()`
+  and owner-scoped via `store.get_book(..., owner=_owner())`; publish errors
+  return JSON with the right status, unexpected failures log and return
+  generic 500 JSON.
+- **Frontend**: Publish button in the topbar (plus `⋮ → Publish to library` on
+  mobile) appears only when publishing is configured and an admin bundle is
+  unlocked; `settings-panel.js` gained an `onAdminChange` callback so
+  unlocking/locking an admin bundle updates it live. New
+  `static/js/publish-panel.js` + `api.js` wrappers + `#publish-modal` show the
+  target repo/branch/folder/library URL, slug with live URL preview, palette
+  swatches (with vault restore/synthetic snapshot for deleted custom palettes),
+  chapter/section counts, validation, result link/commit metadata and
+  "Update published copy" state; successful publish saves the chosen palette to
+  the book's settings. Also fixed the mobile topbar rule to hide `#btn-publish`
+  below 900px (the menu item is the phone entry point).
+- **Docs**: README new "Publishing to GitHub Pages" section (setup, env
+  table, workflow, safety guarantees); `.env.example` and
+  `experiments/render/README.md` env tables updated with the publish vars;
+  `CLAUDE.md` architecture + portable-sync notes updated.
+- **Tests**: compile/import clean; fake GitHub REST server integration covered
+  empty-repo first publish, second book preserving the first, slug rename
+  deleting old folder + stale assets, slug conflict 409, non-fast-forward
+  retry, manifest/library contents and blob skipping; Flask scratch server
+  (isolated books dir, test key bundles) verified admin/user gating, token
+  never exposed, owner isolation (404 for another browser's book), bad
+  palette, empty-book publish and UI unlock revealing Publish without reload;
+  browser test of the Publish modal (validation error, palette selection,
+  publish, result link/commit, Update label) and of the generated static site
+  (two books, images, Mermaid SVGs, outline, book picker, skins, library page).
+  Portable copy synced (`publish.py` + changed app/template/static files) and
+  local dev/portable servers restarted cleanly on ports 5000/5001.
+
+## 2026-12-28 14:46 (Published-book static skin sample — GitHub Pages direction)
+
+- **New experiment** (`experiments/publish-sample/`): built a static sample of
+  the proposed published-book HTML skin (no production app files changed).
+  `build.py` reads partial excerpts from three real books (The Mind as a
+  Machine, Business Management, Herbs and Healing), renders their Markdown via
+  `rendering.render_markdown`, resizes/copies selected local images, and writes
+  a self-contained site under `site/` plus a `books.json` manifest.
+- **Published UI** (`src/publish.css`, `src/publish.js`): same glass topbar and
+  custom book picker as the app; the AI dock is removed and replaced by a wide
+  reading pane next to the collapsible outline tree (same chevrons, expand/
+  collapse-all, section rows). Adds section jump links, scroll-spy active
+  highlight, breadcrumb path, reading-progress bar, mobile outline drawer,
+  figure lightbox, and themed Mermaid/Vega rendering from CSS variables.
+- **Baked colour skins**: each book page gets its export palette baked into
+  inline CSS variables at publish time (computed for readable contrast): The
+  Mind as a Machine = `popular`, Business Management = `exclusive`, Herbs and
+  Healing = `midnight` (dark). Switching books via the topbar loads that book's
+  page and changes the whole skin; the library page previews each book's skin
+  in its card and manifest (`books.json`) stores the palette key/roles.
+- **Sample checks**: built site (~1.9 MB, 3 books, 11 excerpt sections) and
+  verified in headless browser at 1280×900 and 390×844: all images load, all
+  Mermaid diagrams render/theme per palette (wide diagrams keep natural width
+  and scroll instead of collapsing to 300 px), book picker navigation changes
+  skin, outline collapse/expand and section-jump scroll/active state work,
+  lightbox opens/closes, mobile drawer works, no horizontal page overflow.
+  README added; preview server on 5098 for viewing.
+
 ## 2026-12-27 14:00 (Render large-PDF chunking + Pages Mermaid/Vega rasterization)
 
 - **Problem 1 — large PDF exports crashed the Render site.** A whole textbook in
@@ -60,7 +149,8 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
   child→img2, Leaf→img3; viewed rasterized Mermaid and Vega PNGs to confirm
   themed rendering (Mermaid flowchart, Vega bar chart with axes/bars). Docs
   updated (`README.md`, `CLAUDE.md`, `experiments/render/README.md`); portable
-  copy synced and dev server restarted.
+  copy synced, dev server (port 5000) restarted, and the desktop-shortcut
+  portable local instance (port 5001) restarted with the updated files.
 
 ## 2026-12-26 08:50 (Length counts prose only; visual enrichment no longer shortens the text)
 

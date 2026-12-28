@@ -1,0 +1,72 @@
+{
+  "generatedAt": "2026-12-28T14:45:49+02:00",
+  "site": "Rextbooks · Published sample",
+  "books": [
+    {
+      "slug": "the-mind-as-a-machine",
+      "title": "The Mind as a Machine",
+      "topic": "The Mind as a Machine",
+      "author": "Kiera Wilson",
+      "blurb": "A computational tour of cognition — and what machines borrow from minds.",
+      "path": "books/the-mind-as-a-machine/index.html",
+      "palette": {
+        "key": "popular",
+        "label": "Popular",
+        "roles": {
+          "bg": "#FEFBF3",
+          "text": "#2E2E2E",
+          "heading": "#3A6E71",
+          "accent": "#79B4B7",
+          "muted": "#9D9D9D"
+        }
+      },
+      "chapters": 2,
+      "sections": 5,
+      "excerpt": true
+    },
+    {
+      "slug": "business-management",
+      "title": "Business Management",
+      "topic": "Business Management",
+      "author": "Kiera Wilson",
+      "blurb": "How companies really work — from legal form and ownership to the daily craft of management.",
+      "path": "books/business-management/index.html",
+      "palette": {
+        "key": "exclusive",
+        "label": "Exclusive",
+        "roles": {
+          "bg": "#FBF6EE",
+          "text": "#2D2424",
+          "heading": "#5C3D2E",
+          "accent": "#B85C38",
+          "muted": "#B99A79"
+        }
+      },
+      "chapters": 2,
+      "sections": 4,
+      "excerpt": true
+    },
+    {
+      "slug": "herbs-and-healing",
+      "title": "Herbs and Healing",
+      "topic": "Herbs and Healing",
+      "author": "Kiera Wilson",
+      "blurb": "The chemistry, traditions and practical use of healing plants.",
+      "path": "books/herbs-and-healing/index.html",
+      "palette": {
+        "key": "midnight",
+        "label": "Midnight",
+        "roles": {
+          "bg": "#0B1020",
+          "text": "#D6E2F5",
+          "heading": "#FFFFFF",
+          "accent": "#3282B8",
+          "muted": "#7C8BA8"
+        }
+      },
+      "chapters": 1,
+      "sections": 2,
+      "excerpt": true
+    }
+  ]
+}

@@ -381,6 +381,78 @@ the exact request-handler thread that's blocked waiting for Chrome, which
 stalls badly under Werkzeug's dev server (a book that exports in under 90
 seconds from a file took 4+ minutes hitting the live URL).
 
+## Publishing to GitHub Pages
+
+Rextbooks can publish a whole book as a static, interactive page in a dedicated
+GitHub Pages repository. The published site keeps the Rextbooks look — glass
+topbar, book picker, collapsible outline, reading pane, scroll-spy, figure
+lightbox, themed Mermaid/Vega diagrams — without the AI assistant or editor
+chrome, and works on desktop and mobile. A published library has an
+`index.html` landing page plus one `books/<slug>/index.html` per book; each
+book's export palette is **baked into the page at publish time**, so changing
+or deleting a palette later never silently changes an already-published book.
+
+**One-time setup (already done if you configured the Render variables):**
+
+1. Create a **dedicated public repository** for the published library and
+   enable **GitHub Pages** with **Source: Deploy from a branch**, branch
+   `main`, folder `/docs`.
+2. Create a **fine-grained personal access token** limited to that repository
+   with **Contents: read & write** (and nothing else).
+3. Set these environment variables (`.env` locally, **Environment** on Render):
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `REXTBOOKS_PUBLISH_GITHUB_TOKEN` | yes | Fine-grained PAT with Contents: read & write on the Pages repo. Never sent to the browser. |
+| `REXTBOOKS_PUBLISH_GITHUB_REPO` | yes | `owner/repository` of the dedicated Pages repo. |
+| `REXTBOOKS_PUBLISH_GITHUB_BRANCH` | no | Branch Pages serves. Default `main`. |
+| `REXTBOOKS_PUBLISH_GITHUB_PATH` | no | Folder Pages serves. Default `docs`; set to an empty string for the repo root. |
+| `REXTBOOKS_PUBLISH_BASE_URL` | no | Public site URL override (no trailing slash), e.g. a custom domain. Derived as `https://<owner>.github.io/<repo>` (or `https://<owner>.github.io` for `<owner>.github.io`) when omitted. |
+
+The **Publish** button (and **⋮ → Publish to library** on phones) appears in
+the topbar once publishing is configured **and** you have admin rights:
+a local single-user install is always admin, while a hosted instance with key
+bundles needs an admin bundle unlocked. The token is only read by the server;
+`GET /api/publish/status` returns just the repo/branch/folder/URL details.
+
+**Publishing a book:**
+
+1. Open the book, click **Publish**, pick a web address (`slug`, lowercase
+   letters/numbers/hyphens; the page lives at `<library>/books/<slug>/`) and a
+   **Colour skin**, then click **Publish book**. The dialog shows the target
+   repository, branch, folder, library URL, chapter/section counts and the
+   final page URL before anything is sent.
+2. The server builds the static pages and copies the book's images into
+   `books/<slug>/assets/` — local `/assets/<book>/...` images are resized and
+   recompressed (opaque PNGs become JPEG; transparent PNGs stay PNG), remote
+   images are fetched once and stored with the site, and data URIs stay inline.
+   A generated `books.json` manifest records the library, plus the shared
+   library `index.html`, `assets/publish.css`, `assets/publish.js`,
+   `assets/favicon.svg` and `.nojekyll`.
+3. **Republishing updates the same published book in place** (matched by the
+   book's internal id) — use the same slug to update it, change the slug to
+   move it (the old `books/<old-slug>/` folder is removed), or change the skin
+   to restyle only that book. Other published books are preserved; using a slug
+   that belongs to a different book is rejected with a clear 409 error. The
+   result shows the live URL, the GitHub commit, and a reminder that GitHub
+   Pages can take about a minute to refresh.
+
+Publishing commits through GitHub's Git Data API with `base_tree` and a
+non-force ref update, so it only adds/updates/deletes files under the
+configured publish path: the target book's own folder, the shared library
+page/manifest/skin assets, and — on a slug rename — that same book's old
+folder. Files outside the publish folder (README, workflows, other branches,
+etc.) are never touched, and unchanged files are skipped by blob SHA. An empty
+repository is bootstrapped with its first commit and branch; concurrent
+library changes are retried rather than force-pushed. Both publish routes are
+admin-gated and owner-scoped, and build failures never delete the existing
+published copy.
+
+> Published pages are **public** on GitHub Pages. Keep the Pages repo separate
+> from the private app repo, and treat the publishing token as a secret. On
+> Render, values typed into ⚙ Settings are lost on restart — put the publish
+> variables (and keys) in the service's Environment settings.
+
 ## Packaging a copy for someone else
 
 `launcher.py` is the entry point for a zero-install handoff: it starts the

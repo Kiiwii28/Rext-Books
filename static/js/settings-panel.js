@@ -15,12 +15,15 @@ let modelCombo = null;
 let activeTab = "ai";
 let onTabChange = null;
 let onAdminLost = null;
+let onAdminChange = null;
 let wasAdmin = false;
+let lastReportedAdmin = null;
 
-export async function mountSettings(refs, { onTab, onAdminLost: lostAdmin } = {}) {
+export async function mountSettings(refs, { onTab, onAdminLost: lostAdmin, onAdminChange: adminChanged } = {}) {
   els = refs;
   onTabChange = onTab || null;
   onAdminLost = lostAdmin || null;
+  onAdminChange = adminChanged || null;
 
   // The three sections of the dialog (AI & keys / Book / Prompts). Kept as a
   // plain show/hide rather than routing: the dialog is opened from one button
@@ -326,6 +329,10 @@ function paintAdminTabs(bundle) {
   for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
     const t = btn.dataset.settingsTab;
     if (ADMIN_TABS.has(t)) btn.hidden = !admin;
+  }
+  if (admin !== lastReportedAdmin) {
+    lastReportedAdmin = admin;
+    if (onAdminChange) onAdminChange(admin);
   }
   if (wasAdmin && !admin && onAdminLost) onAdminLost();
   wasAdmin = admin;

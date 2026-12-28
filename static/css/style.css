@@ -2082,7 +2082,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
   .topbar-mobile { display: inline-flex; align-items: center; justify-content: center; }
   /* The labelled desktop actions move into the ⋮ menu on a phone — the row of
      them was wrapping into three crowded lines and squeezing the book title. */
-  #btn-new-book, #btn-import-book, #btn-export, #btn-delete-book,
+  #btn-new-book, #btn-import-book, #btn-export, #btn-publish, #btn-delete-book,
   #btn-settings, #btn-theme { display: none; }
 
   /* ---- outline rows: title on its own line, tools underneath -------------
@@ -2245,6 +2245,66 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 .mobile-menu-icon { font-size: 14px; width: 18px; text-align: center; }
 .mobile-menu-state { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--ink-faint); }
 .mobile-menu-sep { height: 1px; margin: 5px 8px; background: var(--line); }
+
+/* ---------- publish dialog ---------- */
+.publish-target {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--glass-hi);
+}
+.publish-target-row {
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: 12px; line-height: 1.45;
+}
+.publish-target-label {
+  flex: 0 0 82px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.publish-target-value {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink); font-family: var(--mono); font-size: 11.5px;
+}
+.publish-target-loading { font-size: 12px; color: var(--ink-soft); }
+
+.publish-slug-row {
+  display: flex; align-items: stretch;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--glass-solid); box-shadow: var(--shine);
+  overflow: hidden;
+}
+.publish-slug-row:focus-within { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.publish-slug-prefix {
+  display: inline-flex; align-items: center;
+  padding: 0 0 0 10px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%;
+}
+.publish-slug-input {
+  flex: 1; min-width: 0; width: 100%; box-sizing: border-box;
+  padding: 8px 10px 8px 1px; border: 0; outline: none; background: transparent;
+  color: var(--ink); font-family: var(--mono); font-size: 12.5px;
+}
+.publish-url-preview { margin-top: 5px !important; overflow-wrap: anywhere; }
+.publish-url-preview span { color: var(--accent); font-family: var(--mono); font-size: 11.5px; }
+
+.publish-result {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--ok) 34%, transparent);
+  background: color-mix(in srgb, var(--ok) 9%, transparent);
+}
+.publish-result-title {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ok);
+}
+.publish-result a {
+  color: var(--ink); font-size: 12.5px; font-weight: 600;
+  overflow-wrap: anywhere; text-decoration: none;
+}
+.publish-result a:hover { color: var(--accent); text-decoration: underline; }
+.publish-result-meta { font-size: 11px; color: var(--ink-faint); line-height: 1.45; }
 
 /* iOS zooms the page when a focused field is under 16px — only relevant on
    touch, so it is scoped to wide-or-narrow touch screens alike. */

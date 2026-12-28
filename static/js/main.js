@@ -6,6 +6,7 @@ import * as vault from "./local-store.js";
 import { mountTree, renderTree } from "./tree.js";
 import { mountDock, updateDock } from "./ai-dock.js";
 import { mountExport } from "./export-panel.js";
+import { mountPublish } from "./publish-panel.js";
 import { mountSpark, updateSpark } from "./spark-panel.js";
 import { mountPaneResizer } from "./resize.js";
 import { mountMobileView, updateMobileSelection, showMobileView } from "./mobile-view.js";
@@ -131,6 +132,25 @@ const exportEls = {
   selectNoneBtn: $("export-select-none"),
 };
 
+const publishEls = {
+  openBtn: $("btn-publish"),
+  backdrop: $("publish-modal"),
+  closeBtn: $("publish-close"),
+  cancelBtn: $("publish-cancel"),
+  goBtn: $("publish-go"),
+  target: $("publish-target"),
+  slugInput: $("publish-slug"),
+  slugPrefix: $("publish-slug-prefix"),
+  urlPreview: $("publish-url-preview"),
+  paletteGrid: $("publish-palette-grid"),
+  summary: $("publish-summary"),
+  status: $("publish-status"),
+  result: $("publish-result"),
+  resultLink: $("publish-result-link"),
+  resultMeta: $("publish-result-meta"),
+  mobileItem: document.querySelector('#mobile-menu [data-action="publish"]'),
+};
+
 const sparkEls = {
   backdrop: $("spark-modal"),
   closeBtn: $("spark-close"),
@@ -252,6 +272,7 @@ mountTree(els.tree, { onSelect: (id) => store.select(id) });
 mountFigureZoom();
 mountDock(dockEls);
 mountExport(exportEls);
+const publishPanel = mountPublish(publishEls);
 mountSpark(sparkEls);
 mountPaneResizer();
 mountSettings(settingsEls, {
@@ -261,6 +282,9 @@ mountSettings(settingsEls, {
     if (tab === "passkeys") ensurePasskeysLoaded();
     if (tab === "usage") ensureUsageLoaded();
   },
+  // Publishing is admin-only too, so refresh its status whenever admin rights
+  // change (unlocking an admin bundle reveals the Publish button).
+  onAdminChange: () => publishPanel.refreshAvailability(),
   // Locking (or unlocking a non-admin passkey) drops admin rights — forget
   // what the admin-only panels had loaded rather than leaving it on screen.
   onAdminLost: () => { resetPasskeys(); resetUsagePanel(); },

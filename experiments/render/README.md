@@ -82,6 +82,17 @@ so put the keys here):
 | `REXTBOOKS_PDF_TIMEOUT` | `300` | optional; raise if exports time out |
 | `REXTBOOKS_SECRET_KEY` | (long random) | optional but recommended — otherwise every deploy invents a new one and logs everyone out of their key bundle |
 | `REXTBOOKS_KEY_BUNDLES` | `{"rk-mum-…":{"label":"Mum","gemini":"AIza…","pexels":"…"}}` | optional — "master key" bundles, see below |
+| `REXTBOOKS_PUBLISH_GITHUB_TOKEN` | `github_pat_…` | optional — fine-grained PAT (Contents: read & write) for the dedicated public Pages repo; enables the admin-only **Publish** button |
+| `REXTBOOKS_PUBLISH_GITHUB_REPO` | `owner/repo` | optional — GitHub Pages repository in `owner/repository` form |
+| `REXTBOOKS_PUBLISH_GITHUB_BRANCH` | `main` | optional — branch Pages serves; defaults to `main` |
+| `REXTBOOKS_PUBLISH_GITHUB_PATH` | `docs` | optional — folder Pages serves; defaults to `docs` (empty = repo root) |
+| `REXTBOOKS_PUBLISH_BASE_URL` | `https://owner.github.io/repo` | optional — public library URL override; derived from the repo when omitted |
+
+Publishing is admin-only: when `REXTBOOKS_KEY_BUNDLES` is set, mark the bundle
+that should publish with `"admin": true` (see the editor in Settings →
+Passkeys; it generates the JSON). The publishing token never reaches the
+browser, and locking the admin bundle hides the Publish button again. See the
+main `README.md` → **Publishing to GitHub Pages** for the full workflow.
 
 ### Key bundles ("master keys")
 

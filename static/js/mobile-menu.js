@@ -12,6 +12,7 @@
 const ITEMS = {
   import: "btn-import-book",
   export: "btn-export",
+  publish: "btn-publish",
   delete: "btn-delete-book",
   settings: "btn-settings",
   theme: "btn-theme",

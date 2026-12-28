@@ -37,6 +37,7 @@
       <button id="btn-import-book" class="btn ghost" title="Import a book from a .zip bundle or .json file">Import</button>
       <input id="import-file" type="file" accept=".json,.zip,application/json,application/zip" hidden />
       <button id="btn-export" class="btn ghost" title="Export this book">Export</button>
+      <button id="btn-publish" class="btn ghost" title="Publish this book to the GitHub Pages library" hidden>Publish</button>
       <button id="btn-delete-book" class="btn ghost danger" title="Delete this book">Delete</button>
       <button id="btn-tutorial" class="mini-btn" title="Tutorial" aria-label="Start the tutorial">🎓</button>
       <button id="btn-settings" class="mini-btn" title="Settings" aria-label="Settings">⚙</button>
@@ -59,6 +60,9 @@
     </button>
     <button type="button" class="mobile-menu-item" role="menuitem" data-action="export">
       <span class="mobile-menu-icon" aria-hidden="true">📤</span><span>Export</span>
+    </button>
+    <button type="button" class="mobile-menu-item" role="menuitem" data-action="publish" hidden>
+      <span class="mobile-menu-icon" aria-hidden="true">🌐</span><span>Publish to library</span>
     </button>
     <button type="button" class="mobile-menu-item" role="menuitem" data-action="delete">
       <span class="mobile-menu-icon" aria-hidden="true">🗑</span><span>Delete book</span>
@@ -392,6 +396,56 @@
       <div class="modal-foot">
         <button id="export-cancel" class="btn ghost">Cancel</button>
         <button id="export-go" class="btn primary sheen">Export</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="publish-modal" class="modal-backdrop" hidden>
+    <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="publish-title">
+      <div class="modal-head">
+        <h2 id="publish-title">Publish to GitHub Pages</h2>
+        <button id="publish-close" class="mini-btn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="publish-target" class="publish-target"></div>
+
+        <div class="field">
+          <span class="field-label">Web address</span>
+          <div class="publish-slug-row">
+            <span id="publish-slug-prefix" class="publish-slug-prefix">/books/</span>
+            <input id="publish-slug" class="publish-slug-input" type="text" maxlength="64"
+                   placeholder="my-book-title" autocomplete="off" spellcheck="false" />
+          </div>
+          <p class="export-note publish-url-preview">Published page: <span id="publish-url-preview"></span></p>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Colour skin</span>
+          <div id="publish-palette-grid" class="palette-grid"></div>
+          <p class="export-note">
+            Baked into this book's published pages at publish time. Republishing with another
+            palette updates this same book; every other published book keeps its own skin.
+          </p>
+        </div>
+
+        <p id="publish-summary" class="export-note"></p>
+        <div id="publish-status" class="ai-status" hidden></div>
+        <div id="publish-result" class="publish-result" hidden>
+          <div class="publish-result-title">Published</div>
+          <a id="publish-result-link" href="#" target="_blank" rel="noopener"></a>
+          <div id="publish-result-meta" class="publish-result-meta"></div>
+        </div>
+        <p class="export-note">
+          The whole book is generated as a static site and committed to the configured GitHub
+          repository. Only this book's folder, the shared library page/manifest and the shared
+          skin assets are updated — other published books are preserved.
+        </p>
+      </div>
+
+      <div class="modal-foot">
+        <button id="publish-cancel" class="btn ghost" type="button">Close</button>
+        <button id="publish-go" class="btn primary sheen" type="button">Publish book</button>
       </div>
     </div>
   </div>

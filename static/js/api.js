@@ -151,6 +151,17 @@ export function importBook(file) {
  *  for the Passkeys editor. 403 unless an admin bundle is unlocked. */
 export const getAdminBundles = () => fetch("/api/admin/bundles").then(j);
 
+// --- publishing to GitHub Pages (admin-only for a book's publish routes) ---
+export const getPublishStatus = () => fetch("/api/publish/status").then(j);
+export const getPublishInfo = (id) =>
+  fetch(`/api/books/${id}/publish-info`).then(j);
+export const publishBookToPages = (id, payload) =>
+  fetch(`/api/books/${id}/publish`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then(j);
+
 /** Search for images matching a caption/keyword. `source` is "wikimedia",
  *  "pexels", or "auto" (Wikimedia first, Pexels as a fallback if it comes up short). */
 export const searchImages = (query, limit = 12, source = "wikimedia") =>

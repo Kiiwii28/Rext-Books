@@ -38,6 +38,7 @@ import palettes
 import prompt_demo
 import prompt_store
 import prompts
+import publish
 import sparks
 import store
 from bundle import book_to_bundle, read_bundle, rebind_images
@@ -582,6 +583,53 @@ def api_delete_palette(key: str):
 @app.get("/api/spark-modes")
 def api_spark_modes():
     return jsonify(sparks.modes_summary())
+
+
+# --------------------------------------------------------------------------- #
+#  Publishing to GitHub Pages                                                  #
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/publish/status")
+def api_publish_status():
+    """Browser-safe availability/config info (never includes the token)."""
+    return jsonify(publish.public_status(_is_admin()))
+
+
+@app.get("/api/books/<book_id>/publish-info")
+def api_publish_info(book_id: str):
+    denied = _admin_only()
+    if denied:
+        return denied
+    book = store.get_book(book_id, owner=_owner())
+    if book is None:
+        return jsonify({"error": "not found"}), 404
+    try:
+        return jsonify(publish.publish_info(book))
+    except publish.PublishError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    except Exception:
+        app.logger.exception("publishing info failed")
+        return jsonify({"error": "Could not read the library from GitHub — check the server logs."}), 500
+
+
+@app.post("/api/books/<book_id>/publish")
+def api_publish_book(book_id: str):
+    denied = _admin_only()
+    if denied:
+        return denied
+    book = store.get_book(book_id, owner=_owner())
+    if book is None:
+        return jsonify({"error": "not found"}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        result = publish.publish_book(
+            book, data.get("slug"), data.get("palette"), author=config.get_author())
+    except publish.PublishError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    except Exception:
+        app.logger.exception("publishing failed")
+        return jsonify({"error": "Publishing failed unexpectedly — check the server logs."}), 500
+    return jsonify(result)
 
 
 # --------------------------------------------------------------------------- #
