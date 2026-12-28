@@ -934,8 +934,8 @@ def _library_page_html(entries: list[dict], tokens: dict[str, str], dark: bool) 
     <div class="library-wrap">
       <section class="library-hero">
         <div class="hero-kicker">Rextbooks · Published library</div>
-        <h1>Textbooks, published as living pages.</h1>
-        <p>The same glassy Rextbooks feel you know from the editor — without the AI assistant — rebuilt as fast, interactive static books. Each book keeps its own baked colour skin: switch books from the topbar and the whole page changes with it.</p>
+        <h1>Rextbooks, published as a living library.</h1>
+        <p>Rextbooks-generated knowledge hub. Generated recursively. Enriched with images, diagrams, charts and callouts.<br />Published as fast, interactive static books. Switch between books from the topbar and explore.</p>
         <div class="library-notes">
           <span class="meta-chip accent">{count} published book{'s' if count != 1 else ''}</span>
           <span class="meta-chip">Colour skin baked per book</span>

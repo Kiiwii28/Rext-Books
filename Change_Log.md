@@ -9,6 +9,19 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-28 17:00 (Published library landing-page copy)
+
+- Updated the generated published-library hero in `publish.py`
+  (`_library_page_html`): heading is now **"Rextbooks, published as a living
+  library."** and the blurb is now **"Rextbooks-generated knowledge hub.
+  Generated recursively. Enriched with images, diagrams, charts and callouts."**
+  followed by a line break and **"Published as fast, interactive static books.
+  Switch between books from the topbar and explore."**
+- Verified `build_library_files` emits the new copy and no longer contains the
+  old heading; copied `publish.py` to `dist-portable/Rextbooks/` and compiled
+  it with the embedded Python. The already-published `BookShelf` library page
+  updates on the next publish/republish after this code is deployed.
+
 ## 2026-12-28 15:20 (Production GitHub Pages publishing)
 
 - **New backend** (`publish.py`): builds a static published library from the
