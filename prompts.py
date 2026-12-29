@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 import prompt_store
+import tones
 
 MODES = ("outline", "subheadings", "content")
 
@@ -59,7 +60,13 @@ _DEPTH_KEYS = {
 
 def tone_hint(tone: str | None) -> str:
     key = _TONE_KEYS.get(tone or "")
-    return prompt_store.get(key) if key else ""
+    if key:
+        return prompt_store.get(key)
+    if tone:
+        custom = tones.get(tone)
+        if custom:
+            return custom.get("description") or ""
+    return ""
 
 
 def depth_hint(depth: str | None) -> str:
@@ -239,6 +246,11 @@ def _content_system_prompt(*, no_diagrams: bool = False, no_images: bool = False
         rules.append(prompt_store.get("content.rules.image.plain"))
     rules.append(prompt_store.get(
         "content.rules.callouts.on" if use_callouts else "content.rules.callouts.off"))
+    if kinds or use_images or use_callouts:
+        # The figure guides say "plain text only" and "never put Markdown ...
+        # inside a block"; without this explicit scope rule, models sometimes
+        # apply that restriction to the surrounding prose too.
+        rules.append(prompt_store.get("content.rules.prose_markdown"))
 
     defaults = [prompt_store.get("content.defaults.opening")]
     if length != "Low":
@@ -362,6 +374,18 @@ def build_messages(mode: str, user_prompt: str, *, tone: str | None = None,
     if mode == "content" and refine_source is not None:
         parts.append(prompt_store.get("common.refine_rule"))
     parts.append(override_note())
+
+    # Repeat the prose-formatting scope reminder as the final system line when
+    # enrichment is present — the long callout/diagram guides push it far away
+    # from the user's standing preference otherwise.
+    if mode == "content":
+        enriched_kinds = set(diagram_kinds) if diagram_kinds is not None else {"mermaid"}
+        enriched_kinds &= set(DIAGRAM_KINDS)
+        if _NO_DIAGRAMS_RE.search(combined_hint):
+            enriched_kinds = set()
+        enriched_images = use_images and not _NO_IMAGES_RE.search(combined_hint)
+        if enriched_kinds or enriched_images or use_callouts:
+            parts.append(prompt_store.get("shared.prose_reminder"))
 
     messages = [{"role": "system", "content": "\n\n".join(parts)}]
     if book_outline and book_outline.strip():

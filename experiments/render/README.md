@@ -78,7 +78,8 @@ so put the keys here):
 | `LLM_PROVIDER` | `gemini` | or `deepseek` |
 | `GEMINI_API_KEY` | `AIza…` | whichever provider you chose |
 | `DEEPSEEK_API_KEY` | `sk-…` | only if using DeepSeek |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | optional; omit for the default |
+| `GEMINI_MODEL` | `gemini-4-helium` | optional; omit for the default (`gemini-3.8-flash`); `gemini-helium` is also available |
+| `REXTBOOKS_MAX_OUTPUT_TOKENS` | `32768` | optional; overrides the explicit output-token cap (presets: DeepSeek 32768, Gemini 65536) |
 | `REXTBOOKS_PDF_TIMEOUT` | `300` | optional; raise if exports time out |
 | `REXTBOOKS_SECRET_KEY` | (long random) | optional but recommended — otherwise every deploy invents a new one and logs everyone out of their key bundle |
 | `REXTBOOKS_KEY_BUNDLES` | `{"rk-mum-…":{"label":"Mum","gemini":"AIza…","pexels":"…"}}` | optional — "master key" bundles, see below |

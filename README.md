@@ -84,8 +84,9 @@ does cost one small generation.
 **Or skip `.env` entirely** and configure everything from inside the running
 app: **⚙ Settings** in the topbar → pick a **provider**, its **model**, paste
 the matching key → **Save**. The model field is a dropdown of known names for
-that provider (Gemini currently offers `gemini-3.8-flash`, `gemini-3.6-flash`,
-`gemini-3.5-flash-lite` and `gemini-3.1-flash-lite`) and also accepts any other
+that provider (Gemini currently offers `gemini-4-helium`, `gemini-helium`,
+`gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` and
+`gemini-3.1-flash-lite`) and also accepts any other
 name the provider recognises, so switching between models to compare speed or
 quality is just a pick + Save. Pasting a key and pressing **Enter** (or hitting
 **Test key**) saves it immediately — the Save button is only needed for the
@@ -131,6 +132,14 @@ Open <http://127.0.0.1:5000>.
 - **Prompt tags** — pick a **tone** (Technical / Academic / Blog / Conversational /
   Informative / Casual) and **depth** (Beginner / Intermediate / Advanced) in the
   dock; they're added to every generation and saved per book.
+- **Custom tones** — click **＋** beside the Tone label to name a tone and describe
+  its voice (the dialog is pre-filled with an example you can edit). Custom tones
+  save to `local_settings.json` and are mirrored in the browser vault (IndexedDB),
+  so they survive a server wipe and are selectable beside the built-ins.
+- **Section undo/redo** — after generating a section, use **↶** / **↷** on its
+  toolbar to walk back and forward through content generations and edits. Each
+  section keeps up to 20 versions with the book, so history survives reload and
+  travels with exported/imported JSON.
 - **Extra context** — **＋ Add context** in the dock, then click other blocks in the
   outline to feed them to the LLM as reference for the current generation. Ticking a
   heading/subheading auto-ticks its whole subtree; untick any child you don't want.
@@ -214,7 +223,12 @@ Open <http://127.0.0.1:5000>.
   `shared.quota_repair` feedback rounds before resolving images. The Length
   setting counts prose words only, visual enrichment sits on top of that target,
   and the extension request is told to keep all existing enrichment counts
-  unchanged.
+  unchanged. Body prose stays normal Markdown (lists, tables, bold, italics)
+  even when enrichment is enabled — “plain text” restrictions apply only inside
+  diagram/structured/Vega blocks, not to the prose around them. Each streaming
+  request sends an explicit output-token cap (DeepSeek 32,768, Gemini 65,536,
+  overridable with `REXTBOOKS_MAX_OUTPUT_TOKENS`) so replies are not cut short
+  by a provider default.
 - **Books are private to your browser** — every book is stamped with an id kept in
   your browser's signed cookie, and the API only ever lists/opens/deletes books
   with that id. Opening the hosted app on another device is therefore a clean
@@ -276,6 +290,11 @@ Open <http://127.0.0.1:5000>.
   ones with `"models": [...]`, or pin one with `"model": "…"`). Settings then
   offers only the surviving models and the server refuses anything else. See the
   Render notes for the JSON shape and a passcode generator.
+- **Full prompt debug (admin)** — in the AI dock's **Advanced** section, **Full
+  prompt sent to LLM** expands the exact system, outline, context and user
+  messages the next generation will send, plus provider/model, message count,
+  character/word/token estimates, active quotas and prose floor. Admin-only: the
+  endpoint never calls the LLM and returns 403 without admin access.
 - **Admin keys** — add `"admin": true` to a bundle and it becomes an admin key.
   Unlocking that passcode in Settings is the only thing that reveals the
   **Prompts**, **Passkeys** and **Usage** tabs; without one they don't exist, and
@@ -512,19 +531,18 @@ time there's no key configured at all.
 | `deepseek.py` | Deprecated alias for `llm.py` |
 | `prompts.py` | Prompt assembly (RULES vs overridable DEFAULTS), tone/depth, refine, context, templates — the text itself comes from `prompts.defaults.json` |
 | `prompt_store.py` | Loads the golden prompt text + sparse user overrides; reset/save for Settings → Prompts |
-| `prompt_demo.py` | Fixed sample request pMermaid/Vega fences, structured blocks, callouts, captions, math) |
+| `prompt_demo.py` | Fixed sample request builder for the Settings → Prompts Test button (golden vs candidate through real prompt assembly) |
 | `callouts.py` | Obsidian-style callout registry, Markdown → callout HTML, word-count stripping, export CSS |
 | `structured_blocks.py` | Server-rendered `stats` / `compare` / `steps` / `timeline` blocks + export CSS |
 | `images.py` | Validate + store section images (magic-byte sniff, size caps) |
 | `palettes.py` | The 15 export colour palettes |
 | `export.py` | `book_to_markdown` / `book_to_html` / `book_to_pdf` (recursive, any depth) |
 | `bundle.py` | `book_to_bundle` — the JSON export's `.zip` (book JSON + `Images/`), and the unpack/rebind side the import route uses |
-| `epub.py` | `book_to_epub` — nav.xhtml + toc.ncx, embedded images, rasterized Mermaid/Vega diagrams
-| `images.py` | Validate + store section images (magic-byte sniff, size caps) |
-| `palettes.py` | The 15 export colour palettes |
-| `export.py` | `book_to_markdown` / `book_to_html` / `book_to_pdf` (recursive, any depth) |
-| `bundle.py` | `book_to_bundle` — the JSON export's `.zip` (book JSON + `Images/`), and the unpack/rebind side the import route uses |
-| `epub.py` | `book_to_epub` — nav.xhtml + toc.ncx, embedded images, pre-rendered Mermaid SVG |
+| `epub.py` | `book_to_epub` — nav.xhtml + toc.ncx, embedded images, rasterized Mermaid/Vega diagrams |
+| `pages.py` | Obsidian-style Pages `.zip` export (optional diagrams as images) |
+| `compress.py` | Lite-mode image compression (PDF post-pass + EPUB/bundle bytes-in-bytes-out) |
+| `publish.py` | Static GitHub Pages builder + incremental GitHub Git Data API publisher |
+| `tones.py` | Built-in and custom tone registry (custom tones stored in `local_settings.json`) |
 | `pdfgen.py` | Renders a URL to PDF via a headless Chrome/Edge/Chromium; also dumps the post-JS DOM for EPUB |
 
 Books are `books/<id>.json`. The browser owns the tree and PUTs the whole book
@@ -534,24 +552,29 @@ Books are `books/<id>.json`. The browser owns the tree and PUTs the whole book
 
 ### Frontend (`static/`, no build step — native ES modules)
 
-| Filevega-render.js` | lazy-loads vega-embed, renders `pre.vega` charts to SVG, themed + cached |
-| `js/figure-zoom.js` | click-to-zoom lightbox for rendered diagrams/charts in the preview |
-| `js/usage-panel.js` | admin Usage tab — recorded LLM token totals (no external calls) |
-| `js/ | Role |
+| File | Role |
 | --- | --- |
 | `js/api.js` | fetch wrappers, SSE reader, image upload, export hrefs |
-| `js/store.js` | in-memory tree, mutations, settings, serialized autosave, pub/sub |
+| `js/store.js` | in-memory tree, mutations, section history/undo-redo, settings, serialized autosave, pub/sub |
+| `js/local-store.js` | IndexedDB vault for books, assets, palettes and tones; restores copies lost by the server |
 | `js/prompts.js` | templates, "selected block → mode" mapping, tone/depth lists |
 | `js/block.js` | one block: toolbar, collapse, section render + Markdown editor + image panel |
 | `js/mermaid-render.js` | lazy-loads mermaid.js, renders `pre.mermaid` blocks, themed + cached |
+| `js/vega-render.js` | lazy-loads vega-embed, renders `pre.vega` charts to SVG, themed + cached |
+| `js/figure-zoom.js` | click-to-zoom lightbox for rendered diagrams/charts in the preview |
 | `js/tree.js` | recursive render, native drag-and-drop, edit lock |
 | `js/ai-dock.js` | right panel: target, tone/depth, Sub-topics/Content, Replace/Refine, context + Spark, streaming |
 | `js/export-panel.js` | export modal: PDF/EPUB/MD/Pages/JSON-bundle + palette swatches |
+| `js/publish-panel.js` | admin Publish dialog: slug, palette snapshot, publish to GitHub Pages |
 | `js/spark-panel.js` | Spark modal: two sources, ten modes, prompt, streaming, node insertion |
 | `js/main.js` | bootstrap, book switching, import |
 | `js/book-picker.js` | custom-styled book switcher (a native `<select>`'s dropdown can't be skinned) |
+| `js/mobile-view.js` | syncs the phone bottom tab bar with the native swipe carousel |
+| `js/mobile-menu.js` | phone ⋮ menu that clicks the hidden desktop action buttons |
 | `js/tour.js` | the 🎓 Tutorial — spotlighted, step-by-step walkthrough |
 | `js/settings-panel.js` | ⚙ Settings modal — provider, model, per-provider API keys, author |
+| `js/passkeys-panel.js` | admin Passkeys tab — key-bundle editor and key-string generator |
+| `js/usage-panel.js` | admin Usage tab — recorded LLM token totals (no external calls) |
 | `js/resize.js` | draggable divider between the Outline and AI Assistant panels |
 | `css/style.css` | mint-green base, translucent teal glass panels, shine + iridescence |
 

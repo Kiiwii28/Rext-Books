@@ -94,6 +94,13 @@ PROVIDERS: dict[str, dict] = {
         "models": ["deepseek-v4-flash"],
         "utility_model": None,
         "context_chars": 400000,          # v4 has a 1M-token window
+        # Explicit content-generation output cap. Omitting max_tokens lets the
+        # provider apply its own default, which can stop a long, enriched
+        # section mid-sentence and force a continuation call. 32768 is well
+        # below DeepSeek's real output limit, but far above any section we ask
+        # for, so the cap never truncates normal output. Utility calls keep
+        # their own small max_tokens values.
+        "max_output_tokens": 32768,
         "supports_reasoning_effort": True,
         "stream_usage": True,             # stream_options.include_usage is supported
         "api_key_env": "DEEPSEEK_API_KEY",
@@ -119,6 +126,8 @@ PROVIDERS: dict[str, dict] = {
         # newest-first; the default is one of them. Add a name here whenever
         # Google ships (or the user wants to toggle to) another one.
         "models": [
+            "gemini-4-helium",
+            "gemini-helium",
             "gemini-3.8-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
@@ -131,6 +140,11 @@ PROVIDERS: dict[str, dict] = {
         # provider doesn't have.
         "utility_model": None,
         "context_chars": 400000,          # ~1M-token input window
+        # Gemini's published outputTokenLimit is 65536 for all current Flash
+        # and Helium models; send it explicitly so the provider's default cap
+        # cannot stop a long enriched section early. REXTBOOKS_MAX_OUTPUT_TOKENS
+        # can override it for every provider.
+        "max_output_tokens": 65536,
         "supports_reasoning_effort": False,
         "stream_usage": True,             # OpenAI layer reads stream_options.include_usage
         "api_key_env": "GEMINI_API_KEY",
@@ -773,6 +787,25 @@ def get_context_char_budget(provider: str | None = None) -> int:
     return int(_preset(name)["context_chars"])
 
 
+def get_max_output_tokens(provider: str | None = None) -> int:
+    """Explicit max_tokens for content-generation calls.
+
+    Sent on every generation/continuation/extension/quota-repair round so the
+    provider's own omitted-parameter default cannot cut a long section short
+    and force an extra continuation call. ``REXTBOOKS_MAX_OUTPUT_TOKENS``
+    overrides the preset value when set to a positive integer. Short internal
+    utility calls pass their own tiny caps and never use this."""
+    name = _normalize(provider or get_llm_provider())
+    env = _clean(os.getenv("REXTBOOKS_MAX_OUTPUT_TOKENS"))
+    if env.isdigit() and int(env) > 0:
+        return int(env)
+    try:
+        value = int(_preset(name).get("max_output_tokens") or 0)
+    except (TypeError, ValueError):
+        value = 0
+    return value or 32768
+
+
 # --------------------------------------------------------------------------- #
 #  API key (one per provider, so switching never strands the other key)       #
 # --------------------------------------------------------------------------- #
@@ -887,6 +920,7 @@ def llm_profile(provider: str | None = None) -> dict:
         "supports_reasoning_effort": bool(preset["supports_reasoning_effort"]),
         "stream_usage": bool(preset.get("stream_usage")),
         "context_chars": get_context_char_budget(name),
+        "max_output_tokens": get_max_output_tokens(name),
     }
 
 
@@ -1002,6 +1036,39 @@ def delete_custom_palette(key: str) -> bool:
             data["customPalettes"] = customs
         else:
             data.pop("customPalettes", None)
+        _write_settings(data)
+        return True
+
+
+# --------------------------------------------------------------------------- #
+#  Custom generation tones (user-created in the AI dock; global like palettes) #
+# --------------------------------------------------------------------------- #
+
+def get_custom_tones() -> dict:
+    with _lock:
+        return dict(_read_settings().get("customTones") or {})
+
+
+def save_custom_tone(key: str, tone: dict) -> None:
+    with _lock:
+        data = _read_settings()
+        customs = dict(data.get("customTones") or {})
+        customs[key] = tone
+        data["customTones"] = customs
+        _write_settings(data)
+
+
+def delete_custom_tone(key: str) -> bool:
+    with _lock:
+        data = _read_settings()
+        customs = dict(data.get("customTones") or {})
+        if key not in customs:
+            return False
+        del customs[key]
+        if customs:
+            data["customTones"] = customs
+        else:
+            data.pop("customTones", None)
         _write_settings(data)
         return True
 

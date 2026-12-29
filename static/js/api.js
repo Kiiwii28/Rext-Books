@@ -68,6 +68,22 @@ export const restorePalette = (key, palette) =>
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ key, palette }),
   }).then(j);
+
+// --- custom AI tones (Tone + button in the AI dock) -----------------------
+export const getTones = () => fetch("/api/tones").then(j);
+export const createTone = (tone) =>
+  fetch("/api/tones", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(tone),
+  }).then(j);
+export const restoreTone = (key, tone) =>
+  fetch("/api/tones/restore", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, tone }),
+  }).then(j);
+export const deleteTone = (key) =>
+  fetch(`/api/tones/${encodeURIComponent(key)}`, { method: "DELETE" }).then(j);
+
 export const getHealth = () => fetch("/health").then(j);
 
 export const getSettings = () => fetch("/api/settings").then(j);
@@ -122,6 +138,13 @@ export const previewPrompt = (payload) =>
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }).then(j);
+/** Admin-only debug preview: exact messages a generation request would send. */
+export const previewGenerationPrompt = (payload) =>
+  fetch("/api/ai/prompt-preview", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).then(j);
+
 /** Golden sample output for one prompt block (cached server-side per model). */
 export const promptDemo = (key) =>
   fetch("/api/prompts/demo", {

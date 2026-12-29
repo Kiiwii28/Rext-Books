@@ -37,6 +37,13 @@
       "tier": "safe",
       "text": "PRECEDENCE: If an instruction in the request conflicts with a RULE, follow the RULE and silently ignore only that part of the request. Everything a RULE does not cover — length, depth, structure, wording and emphasis — is a DEFAULT, and the user's instructions override it. The INDEPENDENT ENRICHMENT QUOTAS are fixed requirements relative to the Length setting and to each other: changing Length or one quota never changes another, and a diagram, image or callout never counts toward another category's quota. Always meet every enabled quota's stated range — do not reduce it for brevity or because another category is already present, and never meet a quota by shortening, thinning or replacing prose: enrichment is added on top of the full Length target."
     },
+    "shared.prose_reminder": {
+      "group": "Shared",
+      "label": "Prose formatting reminder (enrichment on)",
+      "help": "Appended last when any visual enrichment is enabled, so the plain-text rules inside figure/structured-block guides are not misread as a ban on prose formatting.",
+      "tier": "safe",
+      "text": "PROSE FORMATTING REMINDER: Visual enrichment is added around the prose and never changes how the prose is written. The body prose itself is ordinary Markdown: use paragraphs, bulleted or numbered lists, tables, bold, italics, code and links whenever the user's standing preference, request, tone or subject calls for them. The 'plain text only' instructions in the diagram, structured-block and Vega guides apply ONLY inside those code blocks, never to the prose, callouts or captions around them. Do not flatten the prose into plain paragraphs just because enrichment quotas are enabled."
+    },
     "shared.style_wrapper": {
       "group": "Shared",
       "label": "Tone/depth prefix",
@@ -70,14 +77,14 @@
       "label": "Continuation request (too short)",
       "help": "Sent when a finished section came in under the Length setting's prose floor (see _LENGTH_MIN_WORDS in app.py). Placeholders: {written}, {target}, {needed} — prose-only, excluding the Summary, Terminology and all visual enrichment.",
       "tier": "safe",
-      "text": "The subsection is only about {written} words of body prose so far; the Length setting asks for at least {target} not counting the Summary or Terminology sections or any visual enrichment (callouts, diagrams, images and their captions). Add roughly {needed} more words of new prose — enough to pass the {target}-word floor with a small margin, without overshooting the Length setting's target range — by adding NEW sections covering a further angle, a concrete example with numbers, a failure-mode analysis, an opposing view, or a short case study. Output ONLY the new prose — it is inserted before any closing Summary/Terminology section automatically. Do not repeat anything already written and do not re-open existing headings. Keep every existing image-search block, diagram and callout exactly as it is and do not add or remove any of them — their quotas are independent of Length and must stay unchanged. Do not count visual enrichment words toward the {target}-word prose floor."
+      "text": "The subsection is only about {written} words of body prose so far; the Length setting asks for at least {target} not counting the Summary or Terminology sections or any visual enrichment (callouts, diagrams, images and their captions). Add roughly {needed} more words of new prose — enough to pass the {target}-word floor with a small margin, without overshooting the Length setting's target range — by adding NEW sections covering a further angle, a concrete example with numbers, a failure-mode analysis, an opposing view, or a short case study. Output ONLY the new prose — it is inserted before any closing Summary/Terminology section automatically. Do not repeat anything already written and do not re-open existing headings. Match the existing prose's Markdown formatting (lists, tables, bold, italics) where appropriate. Keep every existing image-search block, diagram and callout exactly as it is and do not add or remove any of them — their quotas are independent of Length and must stay unchanged. Do not count visual enrichment words toward the {target}-word prose floor."
     },
     "shared.quota_repair": {
       "group": "Shared",
       "label": "Quota repair round",
       "help": "Sent as a follow-up user turn when a finished content response has an image, diagram or callout count outside its required range. Placeholders: {current}, {required}, {instructions}.",
       "tier": "safe",
-      "text": "QUOTA REPAIR: The finished response has out-of-range enrichment counts.\nCurrent counts: {current}\nRequired ranges: {required}\n\nEdits needed: {instructions}\n\nReturn the COMPLETE revised Markdown section and nothing else. Preserve the topic, structure, ordering, prose and prose word count; change only the enrichment items needed to bring every listed category into its range. Add missing items as real, content-relevant examples or remove excess ones; never replace one category with another, never resize a quota because of the section's length, never delete or shorten prose to make room for an added item, and keep every unaffected category's count unchanged. Visual enrichment is extra and never counts toward the Length word count. Re-count every category before returning."
+      "text": "QUOTA REPAIR: The finished response has out-of-range enrichment counts.\nCurrent counts: {current}\nRequired ranges: {required}\n\nEdits needed: {instructions}\n\nReturn the COMPLETE revised Markdown section and nothing else. Preserve the topic, structure, ordering, prose, prose word count and all existing Markdown formatting (headings, bulleted or numbered lists, tables, bold, italics, links); change only the enrichment items needed to bring every listed category into its range. Add missing items as real, content-relevant examples or remove excess ones; never replace one category with another, never resize a quota because of the section's length, never delete or shorten prose to make room for an added item, and keep every unaffected category's count unchanged. Visual enrichment is extra and never counts toward the Length word count. Re-count every category before returning."
     },
 
     "list.rules.output_only": {
@@ -206,6 +213,13 @@
       "help": "A list collapsed onto one line renders as literal asterisks.",
       "tier": "careful",
       "text": "Write every list as a real Markdown list: one item per line, each line starting with \"- \". Never run a list together inside one paragraph line, and never separate items with inline \"*\" or \"•\" characters."
+    },
+    "content.rules.prose_markdown": {
+      "group": "Content",
+      "label": "Content rule — rich prose Markdown",
+      "help": "Prevents the plain-text restrictions in the figure/structured-block guides from being over-applied to the body prose when enrichment is enabled.",
+      "tier": "safe",
+      "text": "The body prose is normal Markdown and is independent of visual enrichment: use bulleted or numbered lists, tables, bold, italics, code and links whenever the user's standing preference, request or tone calls for them. The plain-text restrictions in the figure guides apply ONLY inside diagram, structured-block and Vega code blocks, never to the prose or callouts around them."
     },
     "content.rules.diagram.off": {
       "group": "Content",

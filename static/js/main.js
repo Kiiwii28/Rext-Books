@@ -4,7 +4,7 @@ import * as store from "./store.js";
 import * as api from "./api.js";
 import * as vault from "./local-store.js";
 import { mountTree, renderTree } from "./tree.js";
-import { mountDock, updateDock } from "./ai-dock.js";
+import { mountDock, updateDock, setPromptPreviewAdmin } from "./ai-dock.js";
 import { mountExport } from "./export-panel.js";
 import { mountPublish } from "./publish-panel.js";
 import { mountSpark, updateSpark } from "./spark-panel.js";
@@ -76,6 +76,21 @@ const dockEls = {
   useCallouts: $("ai-use-callouts"),
   calloutOptions: $("ai-callout-options"),
   calloutFreq: $("ai-callout-freq"),
+  toneAdd: $("ai-tone-add"),
+  toneModal: $("tone-modal"),
+  toneClose: $("tone-close"),
+  toneCancel: $("tone-cancel"),
+  toneSave: $("tone-save"),
+  toneName: $("tone-name"),
+  toneDescription: $("tone-description"),
+  toneError: $("tone-error"),
+  promptPreview: $("ai-prompt-preview"),
+  promptPreviewToggle: $("ai-full-prompt-toggle"),
+  promptPreviewBody: $("ai-full-prompt-body"),
+  promptPreviewMeta: $("ai-full-prompt-meta"),
+  promptPreviewRefresh: $("ai-full-prompt-refresh"),
+  promptPreviewStatus: $("ai-full-prompt-status"),
+  promptPreviewMessages: $("ai-full-prompt-messages"),
   subModeRow: $("ai-submode-row"),
   addContextBtn: $("btn-add-context"),
   contextAllBtn: $("btn-context-all"),
@@ -282,9 +297,12 @@ mountSettings(settingsEls, {
     if (tab === "passkeys") ensurePasskeysLoaded();
     if (tab === "usage") ensureUsageLoaded();
   },
-  // Publishing is admin-only too, so refresh its status whenever admin rights
-  // change (unlocking an admin bundle reveals the Publish button).
-  onAdminChange: () => publishPanel.refreshAvailability(),
+  // Publishing and the full-prompt debug view are admin-only too, so refresh
+  // their visibility whenever admin rights change (e.g. unlocking a bundle).
+  onAdminChange: (admin) => {
+    publishPanel.refreshAvailability();
+    setPromptPreviewAdmin(admin);
+  },
   // Locking (or unlocking a non-admin passkey) drops admin rights — forget
   // what the admin-only panels had loaded rather than leaving it on screen.
   onAdminLost: () => { resetPasskeys(); resetUsagePanel(); },

@@ -41,6 +41,7 @@ import prompts
 import publish
 import sparks
 import store
+import tones
 from bundle import book_to_bundle, read_bundle, rebind_images
 from rendering import render_markdown
 
@@ -147,6 +148,10 @@ def _settings_payload() -> dict:
         # "Master key" state: whether bundles are configured at all, and if one
         # is unlocked for this browser, which providers it supplies.
         "keyBundle": config.key_bundle_info(),
+        # True for an admin bundle on a hosted instance, and always true on a
+        # plain single-user install with no bundles configured. This is the
+        # same server-side check the admin-only routes enforce.
+        "admin": _is_admin(),
     }
 
 
@@ -577,6 +582,54 @@ def api_delete_palette(key: str):
         return jsonify({"error": "Built-in palettes can't be deleted."}), 400
     if not palettes.delete_custom(key):
         return jsonify({"error": "No such custom palette."}), 404
+    return jsonify({"ok": True})
+
+
+# --------------------------------------------------------------------------- #
+#  Custom tones (AI dock Tone + button; global like palettes, vault-backed)    #
+# --------------------------------------------------------------------------- #
+
+def _all_tones_payload() -> dict:
+    out: dict[str, dict] = {}
+    for label in prompts.TONES:
+        out[label] = {
+            "key": label, "label": label,
+            "description": prompts.tone_hint(label), "custom": False,
+        }
+    for key, tone in tones.all_tones().items():
+        out[key] = {"key": key, **tone}
+    return out
+
+
+@app.get("/api/tones")
+def api_tones():
+    return jsonify(_all_tones_payload())
+
+
+@app.post("/api/tones")
+def api_create_tone():
+    try:
+        key, tone = tones.create_custom(request.get_json(silent=True) or {})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"key": key, "tone": tone}), 201
+
+
+@app.post("/api/tones/restore")
+def api_restore_tone():
+    data = request.get_json(silent=True) or {}
+    try:
+        key, tone, restored = tones.restore_custom(
+            data.get("key"), data.get("tone") or {})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"key": key, "tone": tone, "restored": restored})
+
+
+@app.delete("/api/tones/<key>")
+def api_delete_tone(key: str):
+    if not tones.delete_custom(key):
+        return jsonify({"error": "No such custom tone."}), 404
     return jsonify({"ok": True})
 
 
@@ -1443,7 +1496,9 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 ]
                 meta.clear()
                 repair_parts: list[str] = []
-                for piece in llm.stream_chat(repair_messages, meta=meta):
+                for piece in llm.stream_chat(
+                        repair_messages, meta=meta,
+                        max_tokens=config.get_max_output_tokens()):
                     repair_parts.append(piece)
                 u = meta.get("usage")
                 if isinstance(u, dict):
@@ -1474,7 +1529,9 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                 meta.clear()
                 before_round = len(text)
                 round_parts: list[str] = []
-                for piece in llm.stream_chat(round_messages, meta=meta):
+                for piece in llm.stream_chat(
+                        round_messages, meta=meta,
+                        max_tokens=config.get_max_output_tokens()):
                     round_parts.append(piece)
                     yield _sse("delta", {"text": piece})
                 # Sum the provider-reported usage for every call this response
@@ -1648,9 +1705,23 @@ def _stream_chat_response(messages: list[dict], start_payload: dict,
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@app.post("/api/ai/generate")
-def api_generate():
-    body = request.get_json(silent=True) or {}
+class _AiRequestError(Exception):
+    """A validation problem in a /api/ai/* body, returned as JSON + status."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def _prepare_ai_generation(body: dict) -> dict:
+    """Resolve one generation request into the exact messages + settings.
+
+    Shared by /api/ai/generate and the admin-only /api/ai/prompt-preview
+    endpoint, so what the debug preview shows is literally the message array
+    the real generation call sends (same outline, context, refine draft,
+    tone/depth, enrichment flags and quotas).
+    """
     mode = body.get("mode")
     book_id = body.get("bookId")
     node_id = body.get("nodeId")
@@ -1683,22 +1754,22 @@ def api_generate():
     terminology_section = bool(body.get("terminologySection"))
 
     if mode not in prompts.MODES:
-        return jsonify({"error": f"mode must be one of {prompts.MODES}"}), 400
+        raise _AiRequestError(f"mode must be one of {prompts.MODES}")
     if not user_prompt:
-        return jsonify({"error": "prompt is required"}), 400
+        raise _AiRequestError("prompt is required")
 
     book = store.get_book(book_id, owner=_owner()) if book_id else None
     if book is None:
-        return jsonify({"error": "book not found"}), 404
+        raise _AiRequestError("book not found", 404)
 
     node, _parent = (None, None)
     if node_id:
         node, _parent = store.find_node(book.get("nodes", []), node_id)
 
     if mode == "subheadings" and node is None:
-        return jsonify({"error": "select a heading first"}), 400
+        raise _AiRequestError("select a heading first")
     if mode == "content" and node is None:
-        return jsonify({"error": "select a subheading first"}), 400
+        raise _AiRequestError("select a subheading first")
 
     # For "refine", feed the existing section text back to the model.
     refine_source = None
@@ -1760,17 +1831,68 @@ def api_generate():
             quota_targets["diagrams"] = prompts.quota_bounds("diagrams", diagram_frequency)
         if use_callouts:
             quota_targets["callouts"] = prompts.quota_bounds("callouts", callout_frequency)
-    return _stream_chat_response(messages, {
-        "mode": mode, "refine": refine_source is not None, "context": len(context_blocks),
-    }, resolve_images_book_id=(book_id if mode == "content" and use_images else None),
-       resolve_images_source=image_source,
-       quota_targets=quota_targets or None,
-       diagram_kinds=diagram_kinds,
-       # A refine is a revision of an existing draft, not a request for a longer
-       # one — extending it would silently add new sections the user didn't ask
-       # for when they only wanted the draft reworked.
-       min_words=0 if refine_source is not None
-       else _LENGTH_MIN_WORDS.get(length, 0) if mode == "content" else 0)
+    return {
+        "mode": mode, "book_id": book_id, "messages": messages,
+        "refine_source": refine_source, "context_blocks": context_blocks,
+        "image_source": image_source, "quota_targets": quota_targets,
+        "diagram_kinds": diagram_kinds,
+        # A refine is a revision of an existing draft, not a request for a longer
+        # one — extending it would silently add new sections the user didn't ask
+        # for when they only wanted the draft reworked.
+        "min_words": 0 if refine_source is not None
+        else _LENGTH_MIN_WORDS.get(length, 0) if mode == "content" else 0,
+        "use_images": use_images,
+    }
+
+
+@app.post("/api/ai/generate")
+def api_generate():
+    body = request.get_json(silent=True) or {}
+    try:
+        prep = _prepare_ai_generation(body)
+    except _AiRequestError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    return _stream_chat_response(prep["messages"], {
+        "mode": prep["mode"], "refine": prep["refine_source"] is not None,
+        "context": len(prep["context_blocks"]),
+    }, resolve_images_book_id=(prep["book_id"] if prep["mode"] == "content" and prep["use_images"] else None),
+       resolve_images_source=prep["image_source"],
+       quota_targets=prep["quota_targets"] or None,
+       diagram_kinds=prep["diagram_kinds"],
+       min_words=prep["min_words"])
+
+
+@app.post("/api/ai/prompt-preview")
+def api_ai_prompt_preview():
+    """Admin-only debug view: the exact messages /api/ai/generate would send.
+
+    Builds the prompt only; never calls the LLM."""
+    denied = _admin_only()
+    if denied:
+        return denied
+    body = request.get_json(silent=True) or {}
+    try:
+        prep = _prepare_ai_generation(body)
+    except _AiRequestError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    messages = prep["messages"]
+    total_chars = sum(len(m.get("content") or "") for m in messages)
+    total_words = sum(len((m.get("content") or "").split()) for m in messages)
+    profile = config.llm_status()
+    return jsonify({
+        "messages": messages,
+        "provider": profile["provider"],
+        "providerLabel": profile["label"],
+        "model": profile["model"],
+        "mode": prep["mode"],
+        "refine": prep["refine_source"] is not None,
+        "contextCount": len(prep["context_blocks"]),
+        "quotaTargets": {k: list(v) for k, v in (prep["quota_targets"] or {}).items()},
+        "minWords": prep["min_words"],
+        "totalChars": total_chars,
+        "totalWords": total_words,
+        "approxTokens": round(total_chars / 4),
+    })
 
 
 @app.post("/api/ai/spark")

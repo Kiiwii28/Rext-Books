@@ -130,7 +130,11 @@
 
         <div class="ai-tags">
           <div class="ai-tag-group">
-            <span class="ai-tag-label">Tone</span>
+            <div class="ai-tone-head">
+              <span class="ai-tag-label">Tone</span>
+              <button type="button" id="ai-tone-add" class="ai-tone-add" title="Create a custom tone"
+                      aria-label="Create a custom tone">＋</button>
+            </div>
             <div id="ai-tones" class="chip-row" role="radiogroup" aria-label="Tone"></div>
           </div>
           <div class="ai-tag-group">
@@ -169,6 +173,23 @@
                 placeholder="A standing instruction for this book…"></textarea>
               <div class="ai-overarching-foot">
                 <button type="button" id="ai-overarching-clear" class="mini-link">Clear</button>
+              </div>
+            </div>
+
+            <div id="ai-prompt-preview" class="ai-prompt-preview" hidden>
+              <button type="button" id="ai-full-prompt-toggle" class="ai-advanced-toggle ai-sub-toggle"
+                      aria-expanded="false" aria-controls="ai-full-prompt-body">
+                <span class="ai-adv-chevron">▸</span>
+                <span class="ai-tag-label">Full prompt sent to LLM</span>
+                <span class="ai-prompt-admin-tag">admin debug</span>
+              </button>
+              <div id="ai-full-prompt-body" class="ai-full-prompt-body" hidden>
+                <div class="ai-full-prompt-head">
+                  <span id="ai-full-prompt-meta" class="ai-full-prompt-meta"></span>
+                  <button type="button" id="ai-full-prompt-refresh" class="mini-link">Refresh</button>
+                </div>
+                <div id="ai-full-prompt-status" class="ai-status" hidden></div>
+                <div id="ai-full-prompt-messages" class="ai-full-prompt-messages"></div>
               </div>
             </div>
 
@@ -446,6 +467,34 @@
       <div class="modal-foot">
         <button id="publish-cancel" class="btn ghost" type="button">Close</button>
         <button id="publish-go" class="btn primary sheen" type="button">Publish book</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tone-modal" class="modal-backdrop" hidden>
+    <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="tone-title">
+      <div class="modal-head">
+        <h2 id="tone-title">Create a custom tone</h2>
+        <button id="tone-close" class="mini-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label class="field-label" for="tone-name">Tone name</label>
+          <input id="tone-name" class="tone-name-input" type="text" maxlength="40"
+                 placeholder="e.g. Storyteller" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="tone-description">Description</label>
+          <textarea id="tone-description" class="tone-description-input" rows="7" maxlength="2000"
+                    placeholder="Describe how this tone should sound…"></textarea>
+          <p class="export-note">This description is sent to the model with every generation that uses this tone.
+            Example text is pre-filled above — replace it with the voice you want.</p>
+        </div>
+        <p id="tone-error" class="pe-error" hidden></p>
+      </div>
+      <div class="modal-foot">
+        <button id="tone-cancel" class="btn ghost" type="button">Cancel</button>
+        <button id="tone-save" class="btn primary sheen" type="button">Save tone</button>
       </div>
     </div>
   </div>

@@ -2,7 +2,9 @@
 
 import * as store from "./store.js";
 import * as vault from "./local-store.js";
-import { streamGenerate } from "./api.js";
+import {
+  streamGenerate, getTones, createTone, restoreTone, previewGenerationPrompt, getSettings,
+} from "./api.js";
 import {
   resolveMode, hasSubTopics, fillTemplate, parseList, COUNT_LABEL, TONES, DEPTHS, FREQUENCIES,
 } from "./prompts.js";
@@ -33,6 +35,23 @@ let bulkRunning = false;
 let advOpen = false;        // "Advanced" disclosure (overarching prompt + image options) — collapsed by default
 let oaLastBookId = undefined;   // re-seed the textarea only when the book actually changes
 let oaSaveTimer = null;
+let toneEntries = {};       // built-in labels + custom tone keys -> {key,label,description,custom,created}
+let isAdmin = false;        // admin-only full-prompt debug dropdown visibility
+let promptPreviewOpen = false;
+let toneSaving = false;
+
+const TONE_EXAMPLE =
+  "Write in a vivid, story-driven voice. Open with a concrete scene or surprising fact, " +
+  "use short punchy sentences and direct questions, explain ideas through everyday analogies, " +
+  "and end paragraphs with a memorable line.";
+
+function builtinToneEntries() {
+  const out = {};
+  for (const label of TONES) {
+    out[label] = { key: label, label, description: "", custom: false };
+  }
+  return out;
+}
 
 // A bulk queue is "in view" (prompt box = shared instruction, dock shows the
 // N-block summary) whenever the picker is open OR there's a queued selection
@@ -44,12 +63,36 @@ const bulkArmed = () => store.getBulkIds().length >= 2;
 export function mountDock(refs) {
   els = refs;
 
-  buildChips(els.tones, TONES, "tone");
+  toneEntries = builtinToneEntries();
+  renderToneChips();
+  loadTones();
+  refreshPromptAdmin();
   buildChips(els.depths, DEPTHS, "depth");
   buildChips(els.diagramFreq, FREQUENCIES, "diagramFrequency");
   buildChips(els.length, FREQUENCIES, "length");
   buildChips(els.imageFreq, FREQUENCIES, "imageFrequency");
   buildChips(els.calloutFreq, FREQUENCIES, "calloutFrequency");
+
+  els.toneAdd?.addEventListener("click", openToneModal);
+  els.toneClose?.addEventListener("click", closeToneModal);
+  els.toneCancel?.addEventListener("click", closeToneModal);
+  els.toneSave?.addEventListener("click", saveTone);
+  els.toneModal?.addEventListener("click", (e) => {
+    if (e.target === els.toneModal) closeToneModal();
+  });
+  els.toneName?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); els.toneDescription?.focus(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && els.toneModal && !els.toneModal.hidden && !toneSaving) closeToneModal();
+  });
+
+  els.promptPreviewToggle?.addEventListener("click", () => {
+    setPromptPreviewOpen(!promptPreviewOpen);
+  });
+  els.promptPreviewRefresh?.addEventListener("click", () => {
+    if (promptPreviewOpen) loadPromptPreview();
+  });
 
   els.useDiagrams.addEventListener("change", () => {
     store.setSetting("useDiagrams", els.useDiagrams.checked);
@@ -219,6 +262,249 @@ function syncChips(container, value) {
     c.classList.toggle("active", on);
     c.setAttribute("aria-checked", String(on));
   });
+}
+
+// ---- custom tones ---------------------------------------------------------
+
+function renderToneChips() {
+  if (!els.tones) return;
+  els.tones.innerHTML = "";
+  const builtIns = TONES.map((label) => toneEntries[label] || { key: label, label, description: "", custom: false });
+  const custom = Object.entries(toneEntries)
+    .filter(([key]) => !TONES.includes(key) && toneEntries[key])
+    .map(([key, t]) => ({ ...t, key: t.key || key }))
+    .sort((a, b) => (a.created || 0) - (b.created || 0));
+  for (const t of [...builtIns, ...custom]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip toggle";
+    if (t.custom) btn.classList.add("is-custom-tone");
+    btn.textContent = t.label || t.key;
+    btn.dataset.value = t.key;
+    btn.setAttribute("role", "radio");
+    if (t.description) btn.title = t.custom ? `Custom tone — ${t.description}` : t.description;
+    btn.addEventListener("click", () => {
+      store.setSetting("tone", t.key);
+      syncChips(els.tones, t.key);
+    });
+    els.tones.append(btn);
+  }
+}
+
+async function loadTones() {
+  let server = {};
+  try {
+    const res = await getTones();
+    if (res && typeof res === "object") server = { ...res };
+  } catch { server = {}; }
+  // Restore browser-cached custom tones the server lost on a redeploy, then
+  // mirror any server-side customs this browser hasn't seen yet.
+  const cached = await vault.listTones().catch(() => []);
+  for (const t of cached) {
+    if (!t.key || server[t.key] || TONES.includes(t.key)) continue;
+    try {
+      const res = await restoreTone(t.key, { label: t.label, description: t.description, created: t.created });
+      if (res && res.tone) server[t.key] = { key: t.key, ...res.tone };
+    } catch { /* vault restore unavailable */ }
+  }
+  toneEntries = { ...builtinToneEntries(), ...server };
+  for (const [key, t] of Object.entries(toneEntries)) {
+    if (t && t.custom) {
+      try { await vault.putTone(key, t); } catch { /* vault unavailable */ }
+    }
+  }
+  renderToneChips();
+  syncChips(els.tones, store.getSetting("tone"));
+}
+
+function setToneError(msg) {
+  if (!els.toneError) return;
+  els.toneError.hidden = !msg;
+  els.toneError.textContent = msg || "";
+}
+
+function openToneModal() {
+  if (!els.toneModal) return;
+  els.toneName.value = "";
+  els.toneDescription.value = TONE_EXAMPLE;
+  setToneError("");
+  els.toneModal.hidden = false;
+  els.toneModal.querySelector(".modal")?.scrollTo?.(0, 0);
+  setTimeout(() => els.toneName?.focus(), 0);
+}
+
+function closeToneModal() {
+  if (toneSaving || !els.toneModal) return;
+  els.toneModal.hidden = true;
+  setToneError("");
+}
+
+async function saveTone() {
+  if (toneSaving || !els.toneModal) return;
+  const label = els.toneName.value.trim();
+  const description = els.toneDescription.value.trim();
+  if (!label) { setToneError("Give the tone a name."); els.toneName.focus(); return; }
+  if (!description) { setToneError("Describe how the tone should sound."); els.toneDescription.focus(); return; }
+  toneSaving = true;
+  els.toneSave.disabled = true;
+  setToneError("");
+  try {
+    const res = await createTone({ label, description });
+    const key = res.key;
+    const tone = res.tone || { label, description, custom: true };
+    toneEntries[key] = { key, ...tone };
+    try { await vault.putTone(key, tone); } catch { /* vault unavailable */ }
+    renderToneChips();
+    if (store.getBook()) {
+      store.setSetting("tone", key);
+      syncChips(els.tones, key);
+    }
+    toneSaving = false;
+    els.toneModal.hidden = true;
+  } catch (err) {
+    setToneError(String(err.message || err));
+  } finally {
+    toneSaving = false;
+    els.toneSave.disabled = false;
+  }
+}
+
+// ---- admin-only full prompt debug preview ---------------------------------
+
+export function setPromptPreviewAdmin(admin) {
+  isAdmin = !!admin;
+  if (els.promptPreview) els.promptPreview.hidden = !isAdmin;
+  if (!isAdmin && promptPreviewOpen) setPromptPreviewOpen(false);
+}
+
+async function refreshPromptAdmin() {
+  try {
+    const s = await getSettings();
+    setPromptPreviewAdmin(!!s?.admin);
+  } catch {
+    setPromptPreviewAdmin(false);
+  }
+}
+
+function setPromptPreviewOpen(open) {
+  promptPreviewOpen = !!open && isAdmin;
+  if (els.promptPreviewBody) els.promptPreviewBody.hidden = !promptPreviewOpen;
+  if (els.promptPreviewToggle) {
+    els.promptPreviewToggle.setAttribute("aria-expanded", String(promptPreviewOpen));
+    els.promptPreviewToggle.classList.toggle("is-open", promptPreviewOpen);
+  }
+  if (promptPreviewOpen) loadPromptPreview();
+}
+
+function previewStatus(message, kind = "") {
+  if (!els.promptPreviewStatus) return;
+  els.promptPreviewStatus.hidden = !message;
+  els.promptPreviewStatus.textContent = message || "";
+  els.promptPreviewStatus.className = `ai-status ${kind}`;
+}
+
+async function loadPromptPreview() {
+  if (!isAdmin || !els.promptPreviewMessages) return;
+  const payload = previewPayload();
+  if (!payload) {
+    previewStatus("No book or target selected to preview.", "err");
+    return;
+  }
+  previewStatus("Building the exact prompt…", "busy");
+  try {
+    // Make sure unsaved book settings (overarching prompt, tone, etc.) are on
+    // the server before it reads the book to assemble the prompt.
+    await store.flush();
+    const res = await previewGenerationPrompt(payload);
+    renderPromptPreview(res);
+    previewStatus("");
+  } catch (err) {
+    previewStatus(String(err.message || err), "err");
+  }
+}
+
+function renderPromptPreview(res) {
+  if (!els.promptPreviewMessages) return;
+  els.promptPreviewMessages.innerHTML = "";
+  const metaBits = [
+    `${res.providerLabel || res.provider || "model"} · ${res.model || ""}`.trim(),
+    `${res.messages?.length || 0} message${(res.messages?.length || 0) === 1 ? "" : "s"}`,
+    `~${Number(res.approxTokens || 0).toLocaleString()} tokens`,
+    `${Number(res.totalChars || 0).toLocaleString()} chars`,
+    `mode: ${res.mode}`,
+  ];
+  if (res.refine) metaBits.push("refine draft included");
+  if (res.contextCount) metaBits.push(`${res.contextCount} context block${res.contextCount === 1 ? "" : "s"}`);
+  const qt = res.quotaTargets || {};
+  const qbits = Object.entries(qt).map(([k, v]) => `${k} ${v[0]}-${v[1]}`);
+  if (qbits.length) metaBits.push(`quotas: ${qbits.join(", ")}`);
+  if (res.minWords) metaBits.push(`prose floor: ${res.minWords} words`);
+  if (els.promptPreviewMeta) els.promptPreviewMeta.textContent = metaBits.join(" · ");
+  for (const msg of res.messages || []) {
+    const wrap = document.createElement("div");
+    wrap.className = `ai-full-prompt-msg role-${msg.role || "user"}`;
+    const head = document.createElement("div");
+    head.className = "ai-full-prompt-role";
+    head.textContent = msg.role === "system" ? "SYSTEM MESSAGE" : `${(msg.role || "user").toUpperCase()} MESSAGE`;
+    const pre = document.createElement("pre");
+    pre.className = "ai-full-prompt-text";
+    pre.textContent = msg.content || "";
+    wrap.append(head, pre);
+    els.promptPreviewMessages.append(wrap);
+  }
+}
+
+/** The exact request body /api/ai/generate would receive for the current dock
+ *  state. Used by run() and by the admin prompt preview so they cannot drift. */
+function collectGenerationPayload() {
+  const book = store.getBook();
+  if (!book) return null;
+  return {
+    mode: current.mode,
+    bookId: book.id,
+    nodeId: current.targetId,
+    count: Number(els.count.value) || 3,
+    prompt: els.prompt.value.trim(),
+    tone: store.getSetting("tone"),
+    depth: store.getSetting("depth"),
+    refine: current.mode === "content" && sectionHasContent() && refineMode === "refine",
+    contextIds: store.getContextIds().slice(),
+    useImages: current.mode === "content" && store.getSetting("useImages"),
+    useWikimedia: store.getSetting("useWikimedia"),
+    usePexels: store.getSetting("usePexels"),
+    imageFrequency: store.getSetting("imageFrequency"),
+    diagramFrequency: store.getSetting("diagramFrequency"),
+    useDiagrams: store.getSetting("useDiagrams") !== false,
+    useMermaid: store.getSetting("useMermaid") !== false,
+    useStructuredBlocks: !!store.getSetting("useStructuredBlocks"),
+    useVegaLite: !!store.getSetting("useVegaLite"),
+    useCallouts: current.mode === "content" && !!store.getSetting("useCallouts"),
+    calloutFrequency: store.getSetting("calloutFrequency"),
+    length: store.getSetting("length"),
+    summarySection: store.getSetting("summarySection"),
+    terminologySection: store.getSetting("terminologySection"),
+  };
+}
+
+function previewPayload() {
+  const base = collectGenerationPayload();
+  if (!base) return null;
+  if (!bulkArmed()) return base;
+  // Bulk runs one request per queued block; inspect the first one (with the
+  // shared instruction appended exactly the way runBulk() does).
+  const ids = store.getBulkIds();
+  const bt = store.getBulkType();
+  const hit = ids.length ? store.findNode(ids[0]) : null;
+  if (!hit || !bt) return base;
+  const mode = bt === "heading" ? "subheadings"
+    : bt === "subheading" ? (subMode === "subheadings" ? "subheadings" : "content")
+    : "content";
+  const targetId = bt === "section" ? (hit.parent?.id ?? null) : hit.node.id;
+  const topic = store.getBook()?.topic || store.getBook()?.title || "";
+  let prompt = fillTemplate(mode, { topic, count: base.count, selectedId: ids[0] });
+  const shared = els.prompt.value.trim();
+  if (shared) prompt += `\n\n${shared}`;
+  return { ...base, mode, nodeId: targetId, prompt, refine: false };
 }
 
 export function updateDock(state) {
@@ -525,31 +811,7 @@ async function run() {
   const contextIds = store.getContextIds().slice();
   store.endPick();
 
-  const payload = {
-    mode: current.mode,
-    bookId: book.id,
-    nodeId: current.targetId,
-    count: Number(els.count.value) || 3,
-    prompt: els.prompt.value.trim(),
-    tone: store.getSetting("tone"),
-    depth: store.getSetting("depth"),
-    refine,
-    contextIds,
-    useImages: current.mode === "content" && store.getSetting("useImages"),
-    useWikimedia: store.getSetting("useWikimedia"),
-    usePexels: store.getSetting("usePexels"),
-    imageFrequency: store.getSetting("imageFrequency"),
-    diagramFrequency: store.getSetting("diagramFrequency"),
-    useDiagrams: store.getSetting("useDiagrams") !== false,
-    useMermaid: store.getSetting("useMermaid") !== false,
-    useStructuredBlocks: !!store.getSetting("useStructuredBlocks"),
-    useVegaLite: !!store.getSetting("useVegaLite"),
-    useCallouts: current.mode === "content" && !!store.getSetting("useCallouts"),
-    calloutFrequency: store.getSetting("calloutFrequency"),
-    length: store.getSetting("length"),
-    summarySection: store.getSetting("summarySection"),
-    terminologySection: store.getSetting("terminologySection"),
-  };
+  const payload = collectGenerationPayload();
 
   els.stream.hidden = current.mode === "content";
   els.stream.textContent = "";

@@ -654,6 +654,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
   line-height: 1;
 }
 .b-tool:hover { background: var(--glass-solid); border-color: var(--line); color: var(--ink); }
+.b-tool:disabled { opacity: .35; cursor: not-allowed; }
+.b-tool:disabled:hover { background: transparent; border-color: transparent; color: var(--ink-soft); }
 
 .block.is-collapsed > .block-children { display: none; }
 
@@ -711,7 +713,11 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 
 /* ---------- AI dock ---------- */
 .ai-pane { }
-.ai-body { padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.ai-body {
+  flex: 1 1 auto; min-height: 0;
+  padding: 16px; overflow: auto;
+  display: flex; flex-direction: column; gap: 12px;
+}
 
 .ai-target {
   display: flex;
@@ -749,6 +755,47 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 .ai-oa-hint { margin: 0; font-size: 11.5px; color: var(--ink-faint); line-height: 1.4; }
 .ai-overarching-input { min-height: 64px; }
 .ai-overarching-foot { display: flex; justify-content: flex-end; }
+
+/* admin-only full-prompt debug dropdown */
+.ai-prompt-preview { border-top: 1px solid var(--line); padding-top: 8px; }
+.ai-sub-toggle { padding: 6px 4px; }
+.ai-prompt-admin-tag {
+  margin-left: auto; font-size: 9px; font-weight: 700; letter-spacing: .05em;
+  text-transform: uppercase; color: var(--ink-faint);
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px;
+}
+.ai-full-prompt-body { display: flex; flex-direction: column; gap: 7px; padding: 2px 4px 2px; }
+.ai-full-prompt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ai-full-prompt-meta { font-size: 10.5px; color: var(--ink-faint); line-height: 1.45; overflow-wrap: anywhere; }
+.ai-full-prompt-head .mini-link { flex: none; }
+.ai-full-prompt-messages {
+  display: flex; flex-direction: column; gap: 9px;
+  flex: 0 0 auto; min-height: 0; max-height: 46vh;
+  overflow-y: auto; overflow-x: auto;
+  overscroll-behavior: auto;
+}
+.ai-full-prompt-msg {
+  flex: 0 0 auto;   /* never squash cards — let the messages box scroll instead */
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--glass-solid); overflow: hidden;
+}
+.ai-full-prompt-role {
+  padding: 4px 8px; font-size: 9.5px; font-weight: 800; letter-spacing: .06em;
+  color: var(--ink-faint); background: var(--glass-hi); border-bottom: 1px solid var(--line);
+}
+.ai-full-prompt-text {
+  margin: 0; padding: 8px 9px; white-space: pre-wrap; word-break: break-word;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1.5; color: var(--ink);
+}
+
+/* custom tone editor */
+.tone-name-input, .tone-description-input {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit;
+  border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--glass-solid); color: var(--ink);
+}
+.tone-description-input { resize: vertical; min-height: 120px; line-height: 1.5; }
+.tone-name-input:focus, .tone-description-input:focus { outline: none; border-color: var(--accent); }
 
 .ai-content-options { display: flex; flex-direction: column; gap: 10px; }
 .ai-images-block, .ai-diagrams-block { display: flex; flex-direction: column; gap: 10px; }
@@ -1141,6 +1188,16 @@ body.is-resizing-y, body.is-resizing-y * { cursor: ns-resize !important; user-se
 /* ---------- AI dock: tone / depth tags + refine ---------- */
 .ai-tags { display: flex; flex-direction: column; gap: 10px; }
 .ai-tag-group { display: flex; flex-direction: column; gap: 5px; }
+.ai-tone-head { display: flex; align-items: center; gap: 6px; }
+.ai-tone-add {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--glass-solid);
+  color: var(--ink-soft); font-size: 12px; font-weight: 700; line-height: 1;
+  cursor: pointer; transition: border-color .12s ease, color .12s ease, background .12s ease;
+}
+.ai-tone-add:hover { border-color: var(--accent-2); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.chip.toggle.is-custom-tone { border-style: dashed; }
 .ai-tag-label {
   font-size: 10px; font-weight: 700; letter-spacing: .08em;
   text-transform: uppercase; color: var(--ink-faint);

@@ -10,10 +10,11 @@
 // storage disabled), so the app behaves exactly as it did before.
 
 const DB_NAME = "rextbooks-vault";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE = "books";
 const PALETTE_STORE = "palettes";
 const ASSET_STORE = "assets";
+const TONE_STORE = "tones";
 
 let dbPromise = null;
 
@@ -27,6 +28,16 @@ function openDb() {
     } catch {
       return resolve(null);
     }
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    // A stale tab open on an older DB version can hold the upgrade open; never
+    // let that stall app boot — fall back to the server-only path and retry on
+    // the next page load.
+    const timer = setTimeout(() => done(null), 1200);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) {
@@ -38,10 +49,13 @@ function openDb() {
       if (!db.objectStoreNames.contains(ASSET_STORE)) {
         db.createObjectStore(ASSET_STORE, { keyPath: "id" });
       }
+      if (!db.objectStoreNames.contains(TONE_STORE)) {
+        db.createObjectStore(TONE_STORE, { keyPath: "key" });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => resolve(null);
-    req.onblocked = () => resolve(null);
+    req.onsuccess = () => { clearTimeout(timer); done(req.result); };
+    req.onerror = () => { clearTimeout(timer); done(null); };
+    req.onblocked = () => { clearTimeout(timer); done(null); };
   });
   return dbPromise;
 }
@@ -121,6 +135,29 @@ export async function listPalettes() {
   return all.map((rec) => ({ ...(rec.palette || {}), key: rec.key }));
 }
 
+
+/** Mirror a custom AI tone in this browser. Same safety net as palettes:
+ *  local_settings.json is wiped on a hosted redeploy, and the AI dock pushes
+ *  any cached tone the server lost back through /api/tones/restore. */
+export async function putTone(key, tone) {
+  if (!key || !tone) return false;
+  const record = {
+    key,
+    cachedAt: new Date().toISOString(),
+    tone: { ...tone, custom: true },
+  };
+  return (await run("readwrite", (os) => os.put(record), TONE_STORE)) !== null;
+}
+
+/** Every cached custom tone as `{key, ...tone}` objects. */
+export async function listTones() {
+  const all = (await run("readonly", (os) => os.getAll(), TONE_STORE)) || [];
+  return all.map((rec) => ({ ...(rec.tone || {}), key: rec.key }));
+}
+
+export async function removeTone(key) {
+  return (await run("readwrite", (os) => os.delete(key), TONE_STORE)) !== null;
+}
 export async function removePalette(key) {
   return (await run("readwrite", (os) => os.delete(key), PALETTE_STORE)) !== null;
 }

@@ -231,7 +231,7 @@ function applyLlmState(s) {
   els.keyInput.disabled = managed.includes(s.provider);
   els.pexelsInput.disabled = managed.includes("pexels");
   paintKeyBundle(bundle);
-  paintAdminTabs(bundle);
+  paintAdminTabs(bundle, s.admin);
 
   els.keyLabel.textContent = `${label} API key`;
   els.keyDest.textContent = label;
@@ -324,8 +324,10 @@ function setSettingsTab(name) {
  *  the endpoints — this just keeps the UI honest. */
 const ADMIN_TABS = new Set(["prompts", "passkeys", "usage"]);
 
-function paintAdminTabs(bundle) {
-  const admin = !!(bundle && bundle.unlocked && bundle.admin);
+function paintAdminTabs(bundle, serverAdmin) {
+  const admin = typeof serverAdmin === "boolean"
+    ? serverAdmin
+    : !!(bundle && bundle.unlocked && bundle.admin);
   for (const btn of els.backdrop.querySelectorAll("[data-settings-tab]")) {
     const t = btn.dataset.settingsTab;
     if (ADMIN_TABS.has(t)) btn.hidden = !admin;

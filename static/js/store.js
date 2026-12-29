@@ -352,9 +352,87 @@ export function updateTitle(id, title) {
   mutate(() => { const h = findNode(id); if (h) h.node.title = title; });
 }
 
-export function setContent(id, content) {
-  mutate(() => { const h = findNode(id); if (h) h.node.content = content; });
+const SECTION_HISTORY_LIMIT = 20;
+
+function normalizeHistory(node) {
+  const raw = node && node.history;
+  if (!raw || !Array.isArray(raw.versions)) return null;
+  const versions = raw.versions.filter((v) => typeof v === "string");
+  if (!versions.length) return null;
+  let index = Number.isInteger(raw.index) ? raw.index : versions.length - 1;
+  index = Math.max(0, Math.min(versions.length - 1, index));
+  return { versions, index };
 }
+
+/** Undo/redo availability for a section node (used by its toolbar buttons). */
+export function sectionHistoryInfo(node) {
+  const h = normalizeHistory(node);
+  if (!h) return { versions: 0, index: -1, canUndo: false, canRedo: false };
+  return {
+    versions: h.versions.length,
+    index: h.index,
+    canUndo: h.index > 0,
+    canRedo: h.index < h.versions.length - 1,
+  };
+}
+
+/** Record a content change on a section's persisted history.
+ *  The stack lives on the section node (`history: { versions, index }`) so it
+ *  survives reloads/redeploys with the book itself. New changes truncate any
+ *  redo tail; the oldest entries are dropped past SECTION_HISTORY_LIMIT. */
+function recordHistory(node, next) {
+  const prev = node.content || "";
+  if (next === prev) return;
+  let h = normalizeHistory(node);
+  if (!h) {
+    h = { versions: [], index: -1 };
+    // Keep the pre-change value (even if it was empty) so the first
+    // generation is undoable back to an empty section too.
+    h.versions.push(prev);
+  } else {
+    h.versions = h.versions.slice(0, h.index + 1);
+    if (h.versions[h.index] !== prev && prev !== "") h.versions.push(prev);
+  }
+  h.versions.push(next);
+  if (h.versions.length > SECTION_HISTORY_LIMIT) {
+    h.versions = h.versions.slice(-SECTION_HISTORY_LIMIT);
+  }
+  h.index = h.versions.length - 1;
+  node.history = h;
+}
+
+export function setContent(id, content) {
+  const hit = findNode(id);
+  const next = content == null ? "" : String(content);
+  if (!hit || (hit.node.content || "") === next) return;
+  mutate(() => {
+    const h = findNode(id);
+    if (!h) return;
+    recordHistory(h.node, next);
+    h.node.content = next;
+  });
+}
+
+function stepSectionHistory(id, delta) {
+  const hit = findNode(id);
+  const h = normalizeHistory(hit?.node);
+  if (!hit || !h) return false;
+  const next = h.index + delta;
+  if (next < 0 || next >= h.versions.length) return false;
+  mutate(() => {
+    const cur = findNode(id);
+    if (!cur) return;
+    const hist = normalizeHistory(cur.node) || h;
+    const target = Math.max(0, Math.min(hist.versions.length - 1, next));
+    hist.index = target;
+    cur.node.history = hist;
+    cur.node.content = hist.versions[target];
+  });
+  return true;
+}
+
+export const undoSection = (id) => stepSectionHistory(id, -1);
+export const redoSection = (id) => stepSectionHistory(id, 1);
 
 export function toggleCollapse(id) {
   mutate(() => { const h = findNode(id); if (h) h.node.collapsed = !h.node.collapsed; });

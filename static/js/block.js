@@ -224,6 +224,25 @@ export function createBlock(node, { selectedId, onChange, context }) {
       onChange.select(node.id);
       document.getElementById("ai-prompt")?.scrollIntoView({ block: "nearest" });
     }));
+    // Per-section content history: generation results (and manual edits) form
+    // a stack stored on the node itself. Only surface the controls once there
+    // is somewhere to go, keeping ordinary ungenerated rows uncluttered.
+    const hist = store.sectionHistoryInfo(node);
+    if (hist.canUndo || hist.canRedo) {
+      const undo = toolBtn("↶", "Undo content change", (e) => {
+        e.stopPropagation();
+        store.undoSection(node.id);
+      });
+      undo.disabled = !hist.canUndo;
+      undo.setAttribute("aria-label", "Undo content change");
+      const redo = toolBtn("↷", "Redo content change", (e) => {
+        e.stopPropagation();
+        store.redoSection(node.id);
+      });
+      redo.disabled = !hist.canRedo;
+      redo.setAttribute("aria-label", "Redo content change");
+      tools.append(undo, redo);
+    }
   } else {
     tools.append(toolBtn("✎", "Edit title", (e) => { e.stopPropagation(); beginEdit(); }));
   }

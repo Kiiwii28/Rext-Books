@@ -9,6 +9,81 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-29 15:27 (Full-prompt preview scrollbars)
+
+- Fixed the admin **Full prompt sent to LLM** box clipping its messages: the
+  message cards were flex children with `overflow: hidden` and default
+  `flex-shrink: 1`, so they were silently squashed to fit the 46vh container
+  instead of overflowing, leaving their text clipped and preventing the
+  container from ever becoming scrollable. `.ai-full-prompt-msg` now uses
+  `flex: 0 0 auto`, and `.ai-full-prompt-messages` keeps its own vertical
+  scrollbar; `.ai-body` also got explicit `flex: 1 1 auto; min-height: 0` so
+  the whole AI dock panel reliably scrolls down to the last controls/panel.
+- Browser-verified: three 984px cards inside the 414px message pane now scroll
+  fully (`scrollTop` reaches 2556) and the outer AI body reaches its bottom;
+  synced `static/css/style.css` to `dist-portable/Rextbooks/` and confirmed
+  both local servers (5000/5001) serve the fix.
+
+## 2026-12-29 11:45 (Prompt reliability, custom tones, undo/redo, Helium, prompt debug, token caps)
+
+- **Prose Markdown preserved with enrichment enabled**: added golden blocks
+  `content.rules.prose_markdown` and `shared.prose_reminder` (the latter is
+  always the final system block when images/diagrams/callouts are active) so
+  the repeated “plain text only” wording in diagram/structured/Vega guides is
+  explicitly scoped to their code blocks, not to the surrounding prose;
+  `shared.quota_repair` and `shared.length_extension` now also require
+  preserving/matching existing Markdown formatting. Live DeepSeek check with
+  callouts+enrichment enabled now produces bullets/tables/bold/italics again
+  (previous run had zero bold); prompt size with all enrichment ~6.3k tokens.
+- **Explicit output-token caps**: `config.py` presets now carry
+  `max_output_tokens` (DeepSeek 32768, Gemini 65536) and
+  `get_max_output_tokens()` honours `REXTBOOKS_MAX_OUTPUT_TOKENS`;
+  `app._stream_chat_response` passes `max_tokens` on every `llm.stream_chat`
+  round (main content, continuation, quota repair). Fake-stream test confirmed
+  `max_tokens: 32768` reaches the provider call and the stream finishes with
+  `done` + `truncated: false`.
+- **Gemini Helium models**: added `gemini-4-helium` and `gemini-helium` to the
+  Gemini preset list (both confirmed present in the Google model list with
+  1M input / 65536 output tokens). Local Gemini key now returned HTTP 401, so
+  no live Gemini generation was run; DeepSeek live generation was tested.
+- **Custom tones**: new `tones.py` registry + `config.py` storage in
+  `local_settings.json` (`customTones`, key `custom-tone-<10hex>`, max 50,
+  label ≤40, description ≤2000); new `GET/POST /api/tones`,
+  `POST /api/tones/restore` (gap-fill) and `DELETE /api/tones/<key>` routes;
+  `prompts.tone_hint()` resolves custom tone descriptions. Frontend adds a
+  `＋` beside Tone opening a modal pre-filled with an example description;
+  created tones appear as chips and are mirrored in IndexedDB
+  `local-store.js` DB version 4 (`tones` store), restored after a server wipe.
+  Browser and backend create/delete/restore/reload tests passed.
+- **Admin full-prompt debug**: refactored generation request assembly into
+  `app._prepare_ai_generation()` and added admin-only
+  `POST /api/ai/prompt-preview` (never calls the LLM) returning exact messages
+  + provider/model/mode/quota/word-floor/token metadata. AI dock Advanced now
+  has an admin-only **Full prompt sent to LLM** dropdown showing each message
+  and metadata; `GET /api/settings` gained `admin: _is_admin()` so local
+  no-bundle installs show admin controls (previous `key_bundle_info().admin`
+  was false locally), with `settings-panel.js`/`main.js`/`ai-dock.js` updated.
+  Verified 200 for admin, 403 for non-admin bundles, and browser rendering.
+- **Section undo/redo**: `store.js` keeps per-section `history` (`versions`/
+  `index`, up to 20 versions, seeded with the prior content including empty),
+  `setContent` records edits, `undoSection`/`redoSection` step it; `block.js`
+  renders ↶/↷ on section toolbars when history exists. History rides in the
+  section node so it persists in book JSON/vault; browser test generated A/B,
+  undid/redid, reloaded and confirmed history remained.
+- **Docs/cleanup**: README and `experiments/render/README.md` updated for
+  Helium, custom tones, undo/redo, prompt debug, prose rules and
+  `REXTBOOKS_MAX_OUTPUT_TOKENS`; `.env.example` and `CLAUDE.md` architecture
+  notes updated; repaired pre-existing corrupted backend/frontend file tables
+  in README while editing it. Local-store DB 4 openDb timeout guard added so a
+  stale tab cannot block app boot. JS syntax checks, golden prompt JSON checks
+  and Python compile/import checks passed.
+- **Portable sync + restarts (11:52)**: copied every changed backend/template/
+  frontend file (including new `tones.py`) into `dist-portable/Rextbooks/` and
+  verified SHA-256 matches + embedded-Python compile/import; stopped the
+  scratch 5099 server and removed its temp data; restarted the local dev server
+  on 5000 and portable launcher on 5001; smoke-tested `/health`, `/api/tones`,
+  `/api/settings` admin flag, and new template/JS hooks on both.
+
 ## 2026-12-28 17:00 (Published library landing-page copy)
 
 - Updated the generated published-library hero in `publish.py`
