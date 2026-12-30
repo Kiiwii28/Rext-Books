@@ -64,9 +64,16 @@ break that feature. The golden file is
 read at startup, so editing it by hand needs a server restart; overrides do not.
 **Export prompts** downloads your saved override configuration as a JSON file
 (only modified blocks are included, so unmodified blocks keep following the
-golden file on the destination machine); **Import prompts** replaces all current
-overrides from such a file — useful for moving between machines or keeping
-prompt versions.
+golden file on the destination machine). **Export All** is beside it and
+downloads a full `rextbooks-prompts-all` snapshot instead: every block’s
+metadata (`group`, `label`, `help`, `tier`, `modified`) plus both its
+**current** effective text and **golden source** text, with golden-file
+metadata and counts for auditing or archiving the complete prompt setup.
+**Import prompts** replaces all current overrides from either file — for a
+full Export All snapshot only blocks whose current text differs from its own
+golden snapshot are imported, so a newer local golden file is never
+overwritten by old unchanged defaults. Useful for moving between machines or
+keeping prompt versions.
 
 **Test a prompt before saving it.** Most prose-style blocks carry a **🧪 Test**
 button: it opens a dialog showing the golden text beside a fixed sample

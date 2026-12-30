@@ -9,6 +9,36 @@ From 2026-09-20 onward, entries are logged at the time each change is made.
 
 ---
 
+## 2026-12-30 14:31 (Settings → Prompts: Export All button)
+
+- Added a full prompt-config export alongside the existing sparse **Export
+  prompts** button. `prompt_store.export_all()` returns format
+  `rextbooks-prompts-all` (version 1, `exportedAt`, `counts` total/modified/
+  unmodified, `goldenMeta`, and `blocks` keyed by block id with `group`,
+  `label`, `help`, `tier`, `modified`, `golden` and `current` text for every
+  block — 125 at present). New admin-only `GET /api/prompts/export-all` serves
+  it as `rextbooks-prompts-all-YYYY-MM-DD.json` with `Cache-Control: no-store`.
+- Settings → Prompts now has **Export All** immediately after **Export
+  prompts** (`#prompts-export-all`, wired through `api.js`/`prompts-panel.js`/
+  `main.js`); it downloads the full JSON and reports how many blocks were
+  exported and modified, warning if unsaved textarea edits exist. The panel
+  help note explains full vs sparse export.
+- Import now also accepts `rextbooks-prompts-all` files: `overrides_from_full_export`
+  keeps only blocks whose `current` differs from that snapshot's own `golden`
+  text, so restoring a full snapshot carries deliberate edits without
+  overwriting newer local golden text with old unchanged defaults. Sparse
+  `rextbooks-prompts` import is unchanged.
+- Tested with a Flask test client (125 blocks; counts and metadata; override
+  reflected in current but golden preserved; full-export round-trip restores
+  only the modified override; stale export golden snapshot yields zero
+  overrides; malformed full format 400; non-admin 403) and a scratch browser
+  (button order/label, help note, click downloads and status `Exported all 125
+  prompts (current + golden source; 0 modified)`). Python/JS syntax checks
+  passed; synced `app.py`, `prompt_store.py`, `templates/index.html`,
+  `static/js/api.js`, `static/js/prompts-panel.js`, `static/js/main.js` to
+  `dist-portable/Rextbooks/` and restarted local (5000) and portable (5001)
+  servers; both serve the new button and JS.
+
 ## 2026-12-29 15:27 (Full-prompt preview scrollbars)
 
 - Fixed the admin **Full prompt sent to LLM** box clipping its messages: the

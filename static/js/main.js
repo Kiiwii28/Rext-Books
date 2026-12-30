@@ -230,6 +230,7 @@ const promptsEls = {
   saveBtn: $("prompts-save"),
   resetAll: $("prompts-reset-all"),
   exportBtn: $("prompts-export"),
+  exportAllBtn: $("prompts-export-all"),
   importBtn: $("prompts-import"),
   importFile: $("prompts-import-file"),
   previewMode: $("preview-mode"),

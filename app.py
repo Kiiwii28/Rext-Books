@@ -366,6 +366,20 @@ def api_export_prompts():
     return resp
 
 
+@app.get("/api/prompts/export-all")
+def api_export_all_prompts():
+    denied = _admin_only()
+    if denied:
+        return denied
+    payload = prompt_store.export_all()
+    resp = jsonify(payload)
+    resp.headers["Content-Disposition"] = (
+        f'attachment; filename="rextbooks-prompts-all-{time.strftime("%Y-%m-%d")}.json"'
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/prompts/import")
 def api_import_prompts():
     denied = _admin_only()
@@ -375,9 +389,13 @@ def api_import_prompts():
     if not isinstance(data, dict):
         return jsonify({"error": "Upload a Rextbooks prompt config JSON file."}), 400
     fmt = data.get("format")
-    if fmt is not None and fmt != prompt_store.EXPORT_FORMAT:
+    if fmt == prompt_store.EXPORT_ALL_FORMAT:
+        source = prompt_store.overrides_from_full_export(data)
+        if source is None:
+            return jsonify({"error": "Full prompt config has no 'blocks' object."}), 400
+    elif fmt is not None and fmt != prompt_store.EXPORT_FORMAT:
         return jsonify({"error": f"Unrecognised prompt config format: {fmt!r}"}), 400
-    if isinstance(data.get("blocks"), dict):
+    elif isinstance(data.get("blocks"), dict):
         source = data["blocks"]
     elif isinstance(data.get("overrides"), dict):
         source = data["overrides"]

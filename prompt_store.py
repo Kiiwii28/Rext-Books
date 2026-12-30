@@ -20,6 +20,7 @@ the golden file itself is a code change and needs a restart.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import re
 import threading
@@ -31,6 +32,8 @@ DEFAULTS_FILE = BASE_DIR / "prompts.defaults.json"
 LOCAL_FILE = BASE_DIR / "prompts.local.json"
 EXPORT_FORMAT = "rextbooks-prompts"
 EXPORT_VERSION = 1
+EXPORT_ALL_FORMAT = "rextbooks-prompts-all"
+EXPORT_ALL_VERSION = 1
 
 _lock = threading.Lock()
 _overrides_cache: tuple[float, dict] | None = None
@@ -43,9 +46,9 @@ _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
 def _load_defaults() -> dict:
-    """The golden file, read once at import. A missing or malformed file is a
-    developer error, not something to paper over: a silent fallback would mean
-    the app is running prompts nobody can find."""
+    """The golden file's full data, read once at import. A missing or malformed
+    file is a developer error, not something to paper over: a silent fallback
+    would mean the app is running prompts nobody can find."""
     try:
         data = json.loads(DEFAULTS_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -58,10 +61,12 @@ def _load_defaults() -> dict:
     blocks = data.get("blocks")
     if not isinstance(blocks, dict) or not blocks:
         raise RuntimeError(f"{DEFAULTS_FILE} has no 'blocks' object.")
-    return blocks
+    return data
 
 
-_BLOCKS: dict[str, dict] = _load_defaults()
+_DEFAULTS_DATA: dict = _load_defaults()
+_BLOCKS: dict[str, dict] = _DEFAULTS_DATA["blocks"]
+_DEFAULTS_META: dict = _DEFAULTS_DATA.get("_meta") or {}
 
 
 def _load_overrides() -> dict:
@@ -171,15 +176,82 @@ def overrides() -> dict[str, str]:
     return dict(sorted(_load_overrides().items()))
 
 
+def _exported_at() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def export_config() -> dict:
-    """Portable prompt-config payload containing only the user's overrides
-    (blocks not listed use the golden defaults)."""
+    """Portable sparse prompt-config payload containing only the user's
+    overrides (blocks not listed use the golden defaults)."""
     return {
         "format": EXPORT_FORMAT,
         "version": EXPORT_VERSION,
-        "exportedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "exportedAt": _exported_at(),
         "blocks": overrides(),
     }
+
+
+def export_all() -> dict:
+    """Full prompt-config snapshot: every block's metadata plus both its
+    current effective text (override applied) and golden source text.
+
+    Unlike `export_config()` (sparse overrides only), this is a complete
+    snapshot for auditing, diffing or archiving the prompt setup.
+    """
+    rows: dict[str, dict] = {}
+    for block in sorted(blocks(), key=lambda b: b["key"]):
+        rows[block["key"]] = {
+            "group": block["group"],
+            "label": block["label"],
+            "help": block["help"],
+            "tier": block["tier"],
+            "modified": block["modified"],
+            "golden": block["default"],
+            "current": block["value"],
+        }
+    modified = sum(1 for row in rows.values() if row["modified"])
+    return {
+        "format": EXPORT_ALL_FORMAT,
+        "version": EXPORT_ALL_VERSION,
+        "exportedAt": _exported_at(),
+        "counts": {
+            "total": len(rows),
+            "modified": modified,
+            "unmodified": len(rows) - modified,
+        },
+        "goldenMeta": copy.deepcopy(_DEFAULTS_META),
+        "blocks": rows,
+    }
+
+
+def overrides_from_full_export(data: dict) -> dict | None:
+    """Extract user modifications from a full `export_all()` snapshot.
+
+    Only blocks whose `current` text differs from the snapshot's own `golden`
+    text are returned, so importing a full export restores deliberate edits
+    without overwriting a newer local golden file with old unchanged defaults.
+    Returns None when the payload has no usable `blocks` object.
+    """
+    raw_blocks = data.get("blocks")
+    if not isinstance(raw_blocks, dict):
+        return None
+    out: dict[str, str] = {}
+    for key, entry in raw_blocks.items():
+        if isinstance(entry, str):
+            out[key] = entry
+            continue
+        if not isinstance(entry, dict):
+            continue
+        current = entry.get("current")
+        if not isinstance(current, str):
+            current = entry.get("text")
+        if not isinstance(current, str):
+            continue
+        golden = entry.get("golden")
+        if isinstance(golden, str) and current.strip() == golden.strip():
+            continue
+        out[key] = current
+    return out
 
 
 def replace_overrides(updates: dict) -> tuple[list[str], list[str], int]:
@@ -196,7 +268,8 @@ def replace_overrides(updates: dict) -> tuple[list[str], list[str], int]:
     for key in sorted(updates):
         value = updates[key]
         if isinstance(value, dict):
-            value = value.get("text")
+            current = value.get("current")
+            value = current if isinstance(current, str) else value.get("text")
         if not isinstance(value, str):
             unknown.append(str(key))
             continue

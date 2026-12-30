@@ -128,6 +128,7 @@ export const resetPrompts = (keys) =>
     body: JSON.stringify(keys ? { keys } : {}),
   }).then(j);
 export const exportPrompts = () => fetch("/api/prompts/export").then(j);
+export const exportAllPrompts = () => fetch("/api/prompts/export-all").then(j);
 export const importPrompts = (config) =>
   fetch("/api/prompts/import", {
     method: "POST", headers: { "Content-Type": "application/json" },

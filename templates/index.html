@@ -695,7 +695,9 @@
               Test button can be tried out on a sample request before you save.
               Use <b>Export prompts</b> to save your modified blocks as a JSON file, and
               <b>Import prompts</b> to replace your overrides from one — handy for moving
-              between machines or keeping prompt versions.
+              between machines or keeping prompt versions. <b>Export All</b> downloads every
+              block with both its <b>current</b> (override applied) and <b>golden source</b>
+              text, plus metadata, for auditing or archiving the full prompt setup.
             </p>
             <div id="prompts-groups" class="segmented tab-strip prompt-groups" role="tablist"
                  aria-label="Prompt groups"></div>
@@ -705,6 +707,8 @@
               <div class="prompts-actions">
                 <button id="prompts-import" class="btn ghost sm" type="button">Import prompts</button>
                 <button id="prompts-export" class="btn ghost sm" type="button">Export prompts</button>
+                <button id="prompts-export-all" class="btn ghost sm" type="button"
+                        title="Download every prompt with both current and golden source text">Export All</button>
                 <button id="prompts-save" class="btn primary sm" type="button">Save prompts</button>
                 <button id="prompts-reset-all" class="btn ghost sm" type="button">Reset all</button>
               </div>

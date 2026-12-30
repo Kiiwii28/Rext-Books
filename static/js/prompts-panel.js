@@ -5,7 +5,8 @@
 // block falls back to whatever the golden file currently says.
 
 import {
-  getPrompts, savePrompts, resetPrompts, previewPrompt, exportPrompts, importPrompts,
+  getPrompts, savePrompts, resetPrompts, previewPrompt,
+  exportPrompts, exportAllPrompts, importPrompts,
 } from "./api.js";
 import { TONES, DEPTHS } from "./prompts.js";
 import { openPromptTest } from "./prompt-test.js";
@@ -30,6 +31,7 @@ export function mountPromptsPanel(refs) {
   els.saveBtn.addEventListener("click", save);
   els.resetAll.addEventListener("click", resetAll);
   els.exportBtn.addEventListener("click", exportConfig);
+  els.exportAllBtn.addEventListener("click", exportAll);
   els.importBtn.addEventListener("click", () => els.importFile.click());
   els.importFile.addEventListener("change", onImportFile);
   els.filter.addEventListener("input", () => { filterText = els.filter.value.trim().toLowerCase(); render(); });
@@ -246,21 +248,25 @@ async function resetAll() {
   }
 }
 
+function downloadJson(config, filename) {
+  const blob = new Blob([JSON.stringify(config, null, 2) + "\n"], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function exportConfig() {
   els.exportBtn.disabled = true;
   setStatus("Preparing prompt export…", "busy");
   try {
     const config = await exportPrompts();
     const count = Object.keys(config.blocks || {}).length;
-    const blob = new Blob([JSON.stringify(config, null, 2) + "\n"], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `rextbooks-prompts-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJson(config, `rextbooks-prompts-${new Date().toISOString().slice(0, 10)}.json`);
     const unsaved = Object.keys(collectChanges()).length > 0;
     setStatus(
       `Exported ${count} modified prompt${count === 1 ? "" : "s"}`
@@ -271,6 +277,28 @@ async function exportConfig() {
     setStatus(String(err.message || err), "err");
   } finally {
     els.exportBtn.disabled = false;
+  }
+}
+
+async function exportAll() {
+  els.exportAllBtn.disabled = true;
+  setStatus("Preparing full prompt export…", "busy");
+  try {
+    const config = await exportAllPrompts();
+    const total = Object.keys(config.blocks || {}).length;
+    const modified = Number(config.counts?.modified || 0);
+    downloadJson(config, `rextbooks-prompts-all-${new Date().toISOString().slice(0, 10)}.json`);
+    const unsaved = Object.keys(collectChanges()).length > 0;
+    setStatus(
+      `Exported all ${total} prompt${total === 1 ? "" : "s"} (current + golden source; `
+      + `${modified} modified)`
+      + (unsaved ? " — saved config only, click Save prompts to include unsaved edits." : "."),
+      unsaved ? "err" : "ok",
+    );
+  } catch (err) {
+    setStatus(String(err.message || err), "err");
+  } finally {
+    els.exportAllBtn.disabled = false;
   }
 }
 
